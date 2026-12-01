@@ -30,7 +30,8 @@ for x in chars[1:]:
         "types": [t for t in re.split("[／/]", x[29]) if t],
         "st": st, "col": [COLORS.get(c, "") for c in x[13:16] if c],
         "group": x[34] if x[34] != "-" else "", "faction": x[35], "world": x[8],
-        "ex": [m for m in x[40:43] if m], "img": img})
+        "ex": [m for m in x[40:43] if m], "img": img,
+        "ab": [x[36].strip(), x[37].strip(), x[38].strip()], "abUnlock": x[39].strip()})
 moves = sheet(1603752564)
 mv = []
 for x in moves[1:]:

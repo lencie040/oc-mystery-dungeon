@@ -6,6 +6,7 @@
 - イラストは [oc_zukan/illust](https://github.com/lencie040/oc_zukan/tree/main/illust) から読み込み、無いキャラは漢字1文字で表示
 - three.js による3D表示(キャラは2Dイラストを板として表示)。設定で2D表示・低画質にも切替可
 - 効果音とBGMはWebAudioでその場で合成(音声ファイルなし)
+- 特性: シートの説明文を `js/abilities.js` で解析してダンジョン用効果に変換(対戦専用のものは置換)
 - 難易度 Lv1（初心者向け）〜 Lv6（ガチでやばい）
 - セーブはブラウザ内（localStorage）。セーブコードで別端末に引き継ぎ可能
 

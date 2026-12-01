@@ -70,8 +70,23 @@ function charDetailHTML(c, lv){
   const ls = learnset(c.id);
   return `<div class="detail"><div class="dh">${avatarHTML(c.id,72)}<div><h3>${esc(c.name)} <small class="dim">No.${c.id}</small></h3>${typeBadges(c.types)}<div class="dim">${esc(c.group||"")} ${esc(c.faction||"")}</div></div></div>
    <table class="stats">${s.map((v,i)=>`<tr><th>${names[i]}</th><td>${v}</td><td><span class="bar" style="width:${Math.min(100,v/1.8)}%"></span></td></tr>`).join("")}</table>
+   ${abilSectionHTML(c.id, !!(SAVE && SAVE.roster.includes(c.id)) && !RUN)}
    <h4>覚える技</h4><table class="moves">${ls.map(l=>moveRowHTML(MOVES[l.name], `Lv${l.lv}`)).join("")}</table></div>`;
 }
+function abilSectionHTML(cid, selectable){
+  const slots = abilSlots(cid); if (!slots.length) return "";
+  const cur = SAVE?.abilSel?.[cid] ?? slots[0];
+  return `<h4>特性 ${selectable?'<small class="dim">(冒険で使う特性を選べます)</small>':""}</h4>` + slots.map(i => {
+    const a = abilOf(cid, i), locked = i===2 && !dreamUnlocked(cid);
+    return `<div class="abilbox ${selectable && cur===i && !locked ? "on":""}"><b>${["通常特性1","通常特性2","夢特性"][i]}: ${esc(a.name)}</b>
+      ${selectable && !locked ? `<button class="small" data-abil="${i}" ${cur===i?"disabled":""}>${cur===i?"使用中":"これにする"}</button>`:""}
+      ${locked ? `<div class="warn" style="font-size:12px">🔒 Lv4以上の難易度でダンジョンをクリアすると解放${CHARS[cid].abUnlock?`(原作の解禁条件: ${esc(CHARS[cid].abUnlock)})`:""}</div>`:""}
+      <div class="orig">${esc(a.desc)}</div><div class="eff">ダンジョンでの効果: ${esc(a.text)}</div></div>`; }).join("");
+}
+function bindAbilSelect(cid, rerender){
+  document.querySelectorAll("[data-abil]").forEach(b => b.onclick = () => { SAVE.abilSel = SAVE.abilSel || {}; SAVE.abilSel[cid] = +b.dataset.abil; writeSave(); SND.play("select"); rerender(); });
+}
+function unitAbilHTML(u){ if (!u.abil) return ""; const a = abilOf(u.cid, u.abil.slot); return `<div class="abilbox"><b>特性: ${esc(a.name)}</b><div class="eff">${esc(a.text)}</div></div>`; }
 function moveRowHTML(mv, pre="", extra=""){
   const pw = mv.cat==="虚空" ? `虚${mv.pow}` : mv.cat==="変化" ? "—" : mv.pow;
   return `<tr title="${esc(mv.desc||"")}"><td class="dim">${pre}</td><td><b>${esc(mv.name)}</b>${mv.src==="sheet"?" <small class=\"tag\">OC</small>":mv.src==="guess"?" <small class=\"tag\">推定</small>":""}</td><td>${mv.type?`<span class="type" style="background:${TYPE_COLOR[mv.type]}">${mv.type}</span>`:""}</td><td>${mv.cat}</td><td>威力${pw}</td><td>命中${mv.acc||"—"}</td><td>PP${mv.pp}</td><td>${RANGE_NAME[mv.range]}</td>${extra}</tr>`;
@@ -146,7 +161,8 @@ function pickMember(cb, back, exclude=[]){
 }
 function tabParty(body){
   body.innerHTML = `<p class="dim">仲間にしたキャラ: ${SAVE.roster.length} / ${CHAR_DATA.length}体。タップで詳細。</p><div id="roster"></div>`;
-  charGrid($("#roster"), SAVE.roster.map(id=>CHARS[id]), c => { modal(charDetailHTML(c) + `<div class="row"><button id="cd-x">閉じる</button></div>`); $("#cd-x").onclick = closeModal; }, {mark:c=>c.id===SAVE.oshi?"oshi":""});
+  const open = c => { modal(charDetailHTML(c) + `<div class="row"><button id="cd-x">閉じる</button></div>`); $("#cd-x").onclick = closeModal; bindAbilSelect(c.id, () => open(c)); };
+  charGrid($("#roster"), SAVE.roster.map(id=>CHARS[id]), open, {mark:c=>c.id===SAVE.oshi?"oshi":""});
 }
 function tabStorage(body){
   const e = Object.entries(SAVE.storage).filter(([,n])=>n>0);
@@ -207,6 +223,7 @@ function finishRun(){
     for (const b of R.bag) SAVE.storage[b.id] = (SAVE.storage[b.id]||0) + (b.n||1);
     SAVE.gold += R.gold;
     for (const cid of R.recruited) addToRoster(cid);
+    if (res==="clear" && R.diff>=4){ SAVE.dream = SAVE.dream || {}; for (const p of R.party){ if (!SAVE.dream[p.cid] && CHARS[p.cid].ab?.[2]){ SAVE.dream[p.cid] = true; lost.push(`${CHARS[p.cid].name}の夢特性「${abilOf(p.cid,2).name}」が解放された！`); } } }
     if (res==="clear"){ SAVE.cleared[dg.id] = SAVE.cleared[dg.id] || {}; const first = !SAVE.cleared[dg.id][R.diff]; SAVE.cleared[dg.id][R.diff] = true; SAVE.stats.clears++; const bonus = Math.floor(dg.floors*20*R.diff*(first?2:1)); SAVE.gold += bonus; lost.push(`クリアボーナス ${bonus}G${first?"(初回2倍)":""}`); }
   } else {
     SAVE.stats.faints++;
@@ -230,6 +247,7 @@ function finishRun(){
 // ================= ダンジョン画面 =================
 let cv, ctx, mm, mmctx, TS = 32, preview = null, pops = [], busy = false, askQ = [], dashing = false, turnMode = false, flash = null;
 function enterDungeonScreen(fresh){
+  for (const u of RUN.units.concat(RUN.party)){ u.af = u.af || {}; u.shield = u.shield || 0; if (u.abil===undefined){ const sl = pickAbilSlot(u.cid, u.side); u.abil = sl===null ? null : {slot:sl}; } }
   show("game");
   cv = $("#cv"); ctx = cv.getContext("2d"); mm = $("#minimap"); mmctx = mm.getContext("2d");
   if (use3D()){ R3D.stop(); R3D.mapRef = null; R3D.mount($("#map-wrap"), "game"); cv.hidden = true; } else { R3D.stop(); cv.hidden = false; R3D.canvas?.remove(); }
@@ -318,7 +336,10 @@ function processAsk(){
 function nextFloor(){
   const dg = DUNGEONS.find(d=>d.id===RUN.dg);
   if (RUN.floor >= dg.floors){ RUN.over = "clear"; refresh(); return; }
-  RUN.floor++; SND.play("stairs");
+  if (!nextFloor.fading){ nextFloor.fading = true; busy = true; $("#fade").classList.add("on"); SND.play("stairs"); setTimeout(() => { nextFloor.fading = false; busy = false; nextFloorNow(); setTimeout(()=>$("#fade").classList.remove("on"), 80); }, 280); return; }
+}
+function nextFloorNow(){
+  RUN.floor++;
   for (const p of RUN.party){ p.stg = {a:0,b:0,c:0,d:0,spd:0,acc:0,eva:0,mot:0}; delete p.status.quick; }
   genFloor(); floorBanner(); saveRun(); refresh();
 }
@@ -405,7 +426,7 @@ function drawMinimap(){
 }
 function drawSide(){
   const R = RUN, D = DIFFS[R.diff], dg = DUNGEONS.find(d=>d.id===R.dg);
-  $("#hud-top").innerHTML = `<b>${esc(dg.name)}</b> ${R.floor}/${dg.floors}F <span class="dim">${D.name}</span> ・ ${R.gold}G ・ T${R.turn}${D.wind?` <span class="${D.wind-R.floorTurn<100?"warn":"dim"}">風${Math.max(0,D.wind-R.floorTurn)}</span>`:""}`;
+  $("#hud-top").innerHTML = `<b>${esc(dg.name)}</b> ${R.floor}/${dg.floors}F <span class="dim">${D.name}</span> ・ ${R.gold}G ・ T${R.turn}${R.weather?`<span class="weather">${({sun:"☀️晴れ",rain:"🌧雨",snow:"❄️雪",storm:"⛈雷雨"})[R.weather]}</span>`:""}${D.wind?` <span class="${D.wind-R.floorTurn<100?"warn":"dim"}">風${Math.max(0,D.wind-R.floorTurn)}</span>`:""}`;
   const bk = R.belly/R.bellyMax;
   $("#party").innerHTML = R.party.map((u,i) => `<div class="pm ${i===0?"lead":""}">${avatarHTML(u.cid,30)}<div class="pmi"><div><b>${esc(unitName(u))}</b> Lv${u.lv} <span class="st">${Object.keys(u.status).map(k=>STATUS_NAME[k]||({slow:"鈍足",quick:"倍速"})[k]||"").filter(Boolean).join(" ")}</span></div>
     <div class="hpbar"><i style="width:${u.hp/u.maxhp*100}%;background:${u.hp/u.maxhp>0.5?"#4c4":u.hp/u.maxhp>0.25?"#db3":"#e33"}"></i><span>${u.hp}/${u.maxhp}</span></div>
@@ -530,7 +551,8 @@ function partyMenu(){
   const R = RUN;
   modal(`<h3>仲間</h3>${R.party.map((u,i)=>`<div class="pdet">${avatarHTML(u.cid,44)}<div><b>${esc(unitName(u))}</b> Lv${u.lv} ${typeBadges(CHARS[u.cid].types)}<br>
     HP${u.hp}/${u.maxhp} こうげき${u.a} ぼうぎょ${u.b} とくこう${u.c} とくぼう${u.d} すばやさ${u.s}
-    ${stgText(u)}
+    ${stgText(u)}${u.shield>0?` <span class="buff">🛡${u.shield}</span>`:""}
+    ${unitAbilHTML(u)}
     <table class="moves">${u.moves.map((m,j)=>moveRowHTML(MOVES[m.name], i?`<input type="checkbox" data-u="${i}" data-m="${j}" ${m.on?"checked":""} title="AIが使うか">`:"", `<td>${m.pp}/${m.max}</td>`)).join("")}</table>
     ${i?`作戦: <select data-t="${i}"><option value="follow">リーダーについていく</option><option value="free">自由に戦う</option><option value="wait">その場で待つ</option></select>`:"(リーダー)"}</div></div>`).join("")}
     <p class="dim">チェックを外した技は仲間が使わなくなります(PP温存に)。</p><div class="row"><button id="pt-x">閉じる</button></div>`, true);
@@ -544,6 +566,7 @@ function inspect(u){
   const rows = L.moves.map(m => { const mv = MOVES[m.name]; if (mv.cat==="変化") return ""; const e = estDamage(L,u,mv); const lab = effLabel(e.tm); return `<li>${esc(m.name)}: 約${e.dmg} <span style="color:${lab.c}">${lab.t}</span></li>`; }).join("");
   const thr = u.side==="enemy" ? u.moves.map(m=>{ const mv = MOVES[m.name]; return `<li>${esc(m.name)} (${mv.type||"—"}/${mv.cat}/${RANGE_NAME[mv.range]}) ${mv.cat!=="変化"?`→ ${esc(unitName(L))}に約${estDamage(u,L,mv).dmg}`:""}</li>`; }).join("") : "";
   modal(`<div class="dh">${avatarHTML(u.cid,64)}<div><h3>${esc(c.name)} Lv${u.lv}</h3>${typeBadges(c.types)}<div>HP ${u.hp}/${u.maxhp} ${Object.keys(u.status).map(k=>STATUS_NAME[k]||k).join(" ")}${stgText(u)}</div></div></div>
+    ${unitAbilHTML(u)}
     ${u.side==="enemy"?`<h4>あなたの技の効き目</h4><ul>${rows}</ul><h4>この敵の技</h4><ul>${thr}</ul>`:""}<div class="row"><button id="in-x">閉じる</button></div>`);
   $("#in-x").onclick = closeModal;
 }
@@ -598,41 +621,84 @@ function logFull(){ modal(`<h3>ログ</h3><div class="logfull">${RUN.logs.map(([
 
 // ---------- 入力 ----------
 const held = new Set();
+const DIR_KEYS = {q:7,w:0,e:1,a:6,d:2,z:5,x:4,c:3, home:7,pageup:1,end:5,pagedown:3};
+const NUMPAD = {Numpad8:0,Numpad9:1,Numpad6:2,Numpad3:3,Numpad2:4,Numpad1:5,Numpad4:6,Numpad7:7};
+let lastLetterDir = null, gpDash = false;
 function keyDir(e){
   const k = e.key;
-  const map = {q:7,w:0,e:1,a:6,d:2,z:5,x:4,c:3, Home:7,PageUp:1,End:5,PageDown:3};
-  if (e.code && /^Numpad[1-9]$/.test(e.code) && e.code!=="Numpad5") return {Numpad8:0,Numpad9:1,Numpad6:2,Numpad3:3,Numpad2:4,Numpad1:5,Numpad4:6,Numpad7:7}[e.code];
-  if (k.startsWith("Arrow")){
-    const u = held.has("ArrowUp"), dn = held.has("ArrowDown"), l = held.has("ArrowLeft"), r = held.has("ArrowRight");
-    if (u&&r) return 1; if (dn&&r) return 3; if (dn&&l) return 5; if (u&&l) return 7;
-    return {ArrowUp:0,ArrowRight:2,ArrowDown:4,ArrowLeft:6}[k];
-  }
-  const lk = k.length===1 ? k.toLowerCase() : k;
-  return lk in map ? map[lk] : null;
+  if (e.code && NUMPAD[e.code]!==undefined) return NUMPAD[e.code];
+  if (k.startsWith("Arrow")) return heldArrowDir();
+  const lk = k.length===1 ? k.toLowerCase() : k.toLowerCase();
+  return lk in DIR_KEYS ? DIR_KEYS[lk] : null;
 }
-let arrowTimer = null;
-document.addEventListener("keyup", e => { held.delete(e.key); if (e.key==="r"||e.key==="R") turnMode = false; });
+function heldArrowDir(){
+  const u = held.has("ArrowUp"), dn = held.has("ArrowDown"), l = held.has("ArrowLeft"), r = held.has("ArrowRight");
+  if (u&&r) return 1; if (dn&&r) return 3; if (dn&&l) return 5; if (u&&l) return 7;
+  if (u) return 0; if (r) return 2; if (dn) return 4; if (l) return 6; return null;
+}
+// 押しっぱなしの方向(矢印キーは同時押しで斜め、文字キーは最後に押したもの)
+function heldDir(){
+  const a = heldArrowDir(); if (a!==null) return a;
+  for (const code of Object.keys(NUMPAD)) if (held.has(code)) return NUMPAD[code];
+  if (lastLetterDir && held.has(lastLetterDir)) return DIR_KEYS[lastLetterDir];
+  for (const k of held){ const lk = k.toLowerCase(); if (lk in DIR_KEYS) return DIR_KEYS[lk]; }
+  return null;
+}
+// ---- 押しっぱなし歩行 ----
+let walkTimer = null, walkEnemyCount = 0, walkFirstPending = false;
+function visibleEnemyCount(){ const L = RUN.party[0]; return RUN.units.filter(u=>u.side==="enemy" && u.hp>0 && inSight(L,u.x,u.y)).length; }
+function startWalk(first, firstDir){
+  clearTimeout(walkTimer);
+  walkEnemyCount = RUN ? visibleEnemyCount() : 0;
+  const step = (isFirst) => {
+    walkTimer = null; walkFirstPending = false;
+    let d = heldDir();
+    if (isFirst && first!=="arrow" && d===null) d = firstDir;
+    if (isFirst && first==="arrow" && d===null) d = firstDir;
+    if (d===null || d===undefined || !RUN || $("#game").hidden) return;
+    if (!isFirst && !canInput()) { walkTimer = setTimeout(()=>step(false), 60); return; }
+    if (!isFirst && visibleEnemyCount() > walkEnemyCount){ toast("敵が見えたので止まった"); return; } // 安全停止(押し直せば進む)
+    if (isFirst && (held.has("Shift") || gpDash)) return doDir(d, true);
+    doDir(d, false);
+    walkTimer = setTimeout(()=>step(false), 150);
+  };
+  walkFirstPending = true;
+  walkTimer = setTimeout(()=>step(true), first==="arrow" ? 40 : 0);
+}
+document.addEventListener("keyup", e => {
+  held.delete(e.key); if (e.code) held.delete(e.code);
+  if (e.key==="r"||e.key==="R"){ turnMode = false; $("#btn-turn")?.classList.remove("on"); }
+  if (heldDir()===null && !walkFirstPending){ clearTimeout(walkTimer); walkTimer = null; }
+});
+window.addEventListener("blur", () => { held.clear(); clearTimeout(walkTimer); });
 document.addEventListener("keydown", e => {
-  if (e.target.matches("input,textarea,select")) return;
-  held.add(e.key);
+  if (e.target?.matches?.("input,textarea,select")) return;
+  held.add(e.key); if (e.code && NUMPAD[e.code]!==undefined) held.add(e.code);
   if ($("#game").hidden) return;
   if (isModalOpen()){
     if (e.key==="Escape"){ closeModal(); draw(); refresh(); e.preventDefault(); return; }
     if (modalKeys && modalKeys(e)) { e.preventDefault(); return; }
+    if (e.key==="Enter" && document.activeElement?.tagName==="BUTTON" && !e.isTrusted){ document.activeElement.click(); return; }
+    // 汎用: 上下キーでボタン間を移動
+    if (/^Arrow(Up|Down)$/.test(e.key)){ const bs = [...document.querySelectorAll("#modal button:not([disabled])")]; if (bs.length){ const i = bs.indexOf(document.activeElement); bs[(i + (e.key==="ArrowDown"?1:-1) + bs.length) % bs.length].focus(); e.preventDefault(); } }
     return;
   }
+  if (e.repeat) { if (keyDir(e)!==null) e.preventDefault(); return; }
   if (!canInput()){ if (dashing){ dashing = false; } return; }
   if (e.key==="r"||e.key==="R"){ turnMode = true; return; }
   const d = keyDir(e);
   if (d!==null){
     e.preventDefault();
-    if (e.key.startsWith("Arrow")){ clearTimeout(arrowTimer); const ev = e; arrowTimer = setTimeout(() => doDir(keyDir(ev), ev.shiftKey), 45); return; }
-    doDir(d, e.shiftKey); return;
+    if (e.key.length===1) lastLetterDir = e.key.toLowerCase();
+    if (turnMode){ setTimeout(()=>{ const hd = heldDir(); if (hd!==null){ RUN.party[0].dir = hd; draw(); drawSide(); } }, e.key.startsWith("Arrow")?40:0); return; }
+    startWalk(e.key.startsWith("Arrow") ? "arrow" : "key", d);
+    return;
   }
   const k = e.key.toLowerCase();
   if (/^[1-4]$/.test(k)){ if (RUN.party[0].moves[+k-1]){ pUseMove(+k-1); after(); } }
-  else if (k==="f"||k==="enter"||k===" "){ e.preventDefault(); basicAttack(RUN.party[0]); playerDone(); after(); }
+  else if (k==="f"||k==="enter"||k===" "){ e.preventDefault(); doAttack(); }
   else if (k==="s"||e.code==="Numpad5"||k==="."){ pWait(); after(); }
+  else if (k==="y") faceNearest();
   else if (k==="m") moveMenu();
   else if (k==="i") itemMenu();
   else if (k==="g") footMenu();
@@ -643,11 +709,19 @@ document.addEventListener("keydown", e => {
   else if (k==="tab"){ e.preventDefault(); $("#minimap").classList.toggle("big"); }
   else if (k==="escape") mainMenu();
 });
+function doAttack(){ if (!canInput()) return; basicAttack(RUN.party[0]); playerDone(); after(); }
+function faceNearest(){
+  const L = RUN.party[0]; let best = null, bd = 99;
+  for (const u of RUN.units){ if (u.side!=="enemy" || u.hp<=0 || !inSight(L,u.x,u.y)) continue; const dd = Math.max(Math.abs(u.x-L.x),Math.abs(u.y-L.y)); if (dd<bd){ bd = dd; best = u; } }
+  if (!best) return toast("近くに敵はいない");
+  L.dir = DIRS.findIndex(q=>q[0]===Math.sign(best.x-L.x)&&q[1]===Math.sign(best.y-L.y)); draw(); drawSide();
+}
 function doDir(d, dash){
   if (!canInput() || d===null || d===undefined) return;
   if (turnMode){ RUN.party[0].dir = d; draw(); drawSide(); return; }
   if (dash) return dashMove(d);
-  pMove(d); after();
+  if (pMove(d)) SND.play("step");
+  after();
 }
 function stopCond(prevEnemies, prevRoom, prevHp){
   const R = RUN, L = R.party[0];
@@ -661,55 +735,82 @@ function stopCond(prevEnemies, prevRoom, prevHp){
 async function dashMove(d){
   const R = RUN, L = R.party[0];
   dashing = true; busy = true;
-  const room0 = roomAt(L.x,L.y);
   let n = 0;
   while (dashing && n++ < 60){
     const es = R.units.filter(u=>u.side==="enemy" && inSight(L,u.x,u.y)).length, hp = L.hp, rm = roomAt(L.x,L.y);
     const [dx,dy] = DIRS[d];
     if (!canStep(L,dx,dy) || unitAt(L.x+dx,L.y+dy)) break;
     if (R.traps.some(t=>t.vis&&t.x===L.x+dx&&t.y===L.y+dy)) break;
-    pMove(d);
+    pMove(d); SND.play("step");
     draw(); drawSide();
     if (stopCond(es, rm, hp)) break;
     const nr = roomAt(L.x,L.y); if (nr!==rm) break;
-    // 通路の分岐で止まる
     if (nr<0){ const exits = DIRS.filter(([ex,ey],i)=>i%2===0 && tileAt(L.x+ex,L.y+ey)!==T_WALL).length; if (exits>2) break;
-      // 通路に沿って曲がる
       if (!canStep(L,dx,dy)){ const opts = [0,2,4,6].filter(i=>i!==(d+4)%8 && canStep(L,...DIRS[i])); if (opts.length===1) d = opts[0]; else break; } }
-    await new Promise(r=>setTimeout(r, 35));
+    await new Promise(r=>setTimeout(r, 70));
   }
   busy = false; dashing = false; after();
 }
-async function autoStairs(){
+// 指定マスまで自動で歩く(階段・クリック移動)
+async function walkTo(tx, ty, label){
   const R = RUN, L = R.party[0];
-  if (!R.map.stairsKnown) return toast("まだ階段の場所が分からない");
-  if (R.units.some(u=>u.side==="enemy" && inSight(L,u.x,u.y))) return toast("敵が見えているので自動移動できない");
+  if (visibleEnemyCount()) { toast("敵が見えているので自動移動できない"); return; }
   busy = true; dashing = true;
   for (let n=0; n<200 && dashing; n++){
-    if (L.x===R.stairs.x && L.y===R.stairs.y) break;
-    const st = bfsStep(L, R.stairs.x, R.stairs.y, 200, true); if (!st) break;
+    if (L.x===tx && L.y===ty) break;
+    const st = bfsStep(L, tx, ty, 200, true); if (!st) { toast("そこへは行けない"); break; }
     const d = DIRS.findIndex(x=>x[0]===st[0]&&x[1]===st[1]);
-    const es = R.units.filter(u=>u.side==="enemy" && inSight(L,u.x,u.y)).length, hp = L.hp;
+    const es = visibleEnemyCount(), hp = L.hp;
     if (R.traps.some(t=>t.vis&&t.x===L.x+st[0]&&t.y===L.y+st[1])) { toast("ワナがあるので止まった"); break; }
+    if (unitAt(L.x+st[0], L.y+st[1]) && unitAt(L.x+st[0], L.y+st[1]).side==="enemy") break;
     if (!pMove(d)) break;
-    draw(); drawSide();
+    SND.play("step"); draw(); drawSide();
     if (stopCond(es, 0, hp)) break;
-    await new Promise(r=>setTimeout(r, 30));
+    await new Promise(r=>setTimeout(r, 75));
   }
   busy = false; dashing = false; after();
 }
-// クリック/タップで調べる
+function autoStairs(){
+  const R = RUN;
+  if (!R.map.stairsKnown) return toast("まだ階段の場所が分からない");
+  return walkTo(R.stairs.x, R.stairs.y);
+}
+// クリック/タップ
 function canvasTile(ev){ const r = cv.getBoundingClientRect(); const [ox,oy] = camera(); return [Math.floor((ev.clientX-r.left-ox)/TS), Math.floor((ev.clientY-r.top-oy)/TS)]; }
+function tileFromEvent(ev){ return R3D.mode==="game" ? R3D.pickTile(ev) : canvasTile(ev); }
 function setupGameUI(){
-  $("#map-wrap").addEventListener("wheel", ev => { if (R3D.mode!=="game") return; ev.preventDefault(); R3D.zoom = clamp(R3D.zoom * (ev.deltaY>0?1.08:0.93), 0.55, 1.7); }, {passive:false});
-  $("#map-wrap").addEventListener("click", ev => { if (!canInput()) return; const [x,y] = R3D.mode==="game" ? R3D.pickTile(ev) : canvasTile(ev); const u = unitAt(x,y); if (u && (u.side!=="enemy"||inSight(RUN.party[0],x,y))) inspect(u); else { const L = RUN.party[0]; const dx = Math.sign(x-L.x), dy = Math.sign(y-L.y); if (dx||dy){ const d = DIRS.findIndex(q=>q[0]===dx&&q[1]===dy); if (Math.max(Math.abs(x-L.x),Math.abs(y-L.y))===1){ pMove(d); after(); } else { L.dir = d; draw(); drawSide(); } } } });
-  document.querySelectorAll("#dpad [data-d]").forEach(b => { b.onclick = () => doDir(+b.dataset.d, $("#btn-dash").classList.contains("on")); });
+  const mw = $("#map-wrap");
+  mw.addEventListener("wheel", ev => { if (R3D.mode!=="game") return; ev.preventDefault(); R3D.zoom = clamp(R3D.zoom * (ev.deltaY>0?1.08:0.93), 0.55, 1.7); }, {passive:false});
+  mw.addEventListener("mousemove", ev => { if (R3D.mode!=="game" || !RUN?.map) return; const [x,y] = R3D.pickTile(ev); const m = RUN.map; R3D.hoverTile = (x>=0&&y>=0&&x<m.W&&y<m.H&&m.seen[y*m.W+x]&&tileAt(x,y)!==T_WALL) ? [x,y] : null; });
+  mw.addEventListener("mouseleave", () => R3D.hoverTile = null);
+  mw.addEventListener("click", ev => {
+    if (ev.target.closest("#zoom")) return;
+    if (!canInput()) return;
+    const [x,y] = tileFromEvent(ev); const L = RUN.party[0], m = RUN.map;
+    const u = unitAt(x,y);
+    if (u && u!==L && (u.side!=="enemy"||inSight(L,x,y))) return inspect(u);
+    if (u===L) return footMenu();
+    const dist = Math.max(Math.abs(x-L.x),Math.abs(y-L.y));
+    if (dist===1){ const d = DIRS.findIndex(q=>q[0]===x-L.x&&q[1]===y-L.y); if (pMove(d)) SND.play("step"); after(); return; }
+    if (x>=0&&y>=0&&x<m.W&&y<m.H && m.seen[y*m.W+x] && tileAt(x,y)!==T_WALL) walkTo(x,y);
+  });
+  // 右クリック: その方向を向く
+  mw.addEventListener("contextmenu", ev => { ev.preventDefault(); if (!canInput()) return; const [x,y] = tileFromEvent(ev); const L = RUN.party[0]; const dx = Math.sign(x-L.x), dy = Math.sign(y-L.y); if (dx||dy){ L.dir = DIRS.findIndex(q=>q[0]===dx&&q[1]===dy); draw(); drawSide(); } });
+  // 方向パッド: 長押しで歩き続ける
+  document.querySelectorAll("#dpad [data-d]").forEach(b => {
+    let t = null;
+    const go = () => { doDir(+b.dataset.d, $("#btn-dash").classList.contains("on")); };
+    b.addEventListener("pointerdown", ev => { ev.preventDefault(); go(); clearInterval(t); t = setInterval(() => { if (canInput()) go(); }, 170); });
+    const stop = () => { clearInterval(t); t = null; };
+    b.addEventListener("pointerup", stop); b.addEventListener("pointerleave", stop); b.addEventListener("pointercancel", stop);
+  });
   $("#z-in").onclick = e => { e.stopPropagation(); R3D.zoom = clamp(R3D.zoom*0.85, 0.55, 1.7); };
   $("#z-out").onclick = e => { e.stopPropagation(); R3D.zoom = clamp(R3D.zoom*1.15, 0.55, 1.7); };
   $("#btn-dash").onclick = () => $("#btn-dash").classList.toggle("on");
   $("#btn-turn").onclick = () => { turnMode = !turnMode; $("#btn-turn").classList.toggle("on", turnMode); };
+  $("#btn-face").onclick = () => canInput() && faceNearest();
   $("#btn-wait").onclick = () => { if (canInput()){ pWait(); after(); } };
-  $("#btn-atk").onclick = () => { if (canInput()){ basicAttack(RUN.party[0]); playerDone(); after(); } };
+  $("#btn-atk").onclick = () => doAttack();
   $("#btn-moves").onclick = () => canInput() && moveMenu();
   $("#btn-items").onclick = () => canInput() && itemMenu();
   $("#btn-foot").onclick = () => canInput() && footMenu();
@@ -719,5 +820,26 @@ function setupGameUI(){
   $("#minimap").onclick = () => $("#minimap").classList.toggle("big");
   $("#modal").addEventListener("click", e => { if (e.target.id==="modal" && !RUN?.over) { closeModal(); refresh(); } });
   window.addEventListener("resize", () => { if (!$("#game").hidden) resize(); });
+  pollGamepad();
+}
+// ---- ゲームパッド(標準配置) ----
+const GP_MAP = {0:"f", 1:"Escape", 2:"m", 3:"i", 4:"r", 8:"Tab", 9:"Escape", 6:"s", 7:"t", 12:"ArrowUp", 13:"ArrowDown", 14:"ArrowLeft", 15:"ArrowRight"};
+const gpPrev = {};
+function synth(type, key){ document.dispatchEvent(new KeyboardEvent(type, {key, bubbles:true})); }
+function pollGamepad(){
+  requestAnimationFrame(pollGamepad);
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = [...pads].find(p=>p); if (!gp) return;
+  const st = {};
+  gp.buttons.forEach((b,i) => st[i] = b.pressed);
+  // 左スティックを十字キー扱い
+  const [ax, ay] = [gp.axes[0]||0, gp.axes[1]||0];
+  if (ay < -0.5) st[12] = true; if (ay > 0.5) st[13] = true; if (ax < -0.5) st[14] = true; if (ax > 0.5) st[15] = true;
+  gpDash = !!st[5];
+  for (const [i, key] of Object.entries(GP_MAP)){
+    if (st[i] && !gpPrev[i]){ let k = key; if (isModalOpen() && i==="0") k = "Enter"; synth("keydown", k); }
+    if (!st[i] && gpPrev[i]) synth("keyup", key);
+    gpPrev[i] = st[i];
+  }
 }
 window.addEventListener("load", () => { setupGameUI(); titleScreen(); });

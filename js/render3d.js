@@ -165,6 +165,16 @@ const R3D = {
   },
   clearGroup(g){ while (g.children.length){ const o = g.children.pop(); o.traverse?.(n => { if (n.geometry) n.geometry.dispose(); if (n.material && !n.material._shared) (Array.isArray(n.material)?n.material:[n.material]).forEach(m=>m.dispose()); }); } },
 
+  // インスタンスごとの透明度(aFade)を使えるようにマテリアルを改造
+  fadeMat(mat){
+    mat.transparent = true;
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade;\nvarying float vFade;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = aFade;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFade;").replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.a *= vFade;\nif (gl_FragColor.a < 0.01) discard;");
+    };
+    return mat;
+  },
+  addFade(mesh){ const a = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count), 1); a.setUsage(THREE.DynamicDrawUsage); mesh.geometry.setAttribute("aFade", a); return a; },
   // マップ(map: {W,H,t}) から地形メッシュを作る
   buildTerrain(map, th, opts={}){
     this.clearGroup(this.world);
@@ -177,7 +187,7 @@ const R3D = {
     const m4 = new THREE.Matrix4(), col = new THREE.Color();
     // 床
     const fg = new THREE.PlaneGeometry(1,1); fg.rotateX(-Math.PI/2);
-    const fm = new THREE.MeshLambertMaterial({map:this.tex(th.floor[0], th.floor[1])});
+    const fm = this.fadeMat(new THREE.MeshLambertMaterial({map:this.tex(th.floor[0], th.floor[1])}));
     const fl = new THREE.InstancedMesh(fg, fm, floors.length); fl.receiveShadow = true;
     floors.forEach(([x,y,isW],i) => { m4.makeTranslation(x, isW?-0.35:0, y); fl.setMatrixAt(i,m4); });
     this.world.add(fl);
@@ -186,7 +196,7 @@ const R3D = {
     if (waters.length){
       const wg = new THREE.PlaneGeometry(1,1); wg.rotateX(-Math.PI/2);
       const wt = this.tex("water", th.water);
-      const wmat = new THREE.MeshPhongMaterial({map:wt, transparent:true, opacity:0.85, shininess:90, specular:0x99ccff});
+      const wmat = this.fadeMat(new THREE.MeshPhongMaterial({map:wt, transparent:true, opacity:0.85, shininess:90, specular:0x99ccff}));
       wm = new THREE.InstancedMesh(wg, wmat, waters.length);
       waters.forEach(([x,y],i) => { m4.makeTranslation(x, -0.12, y); wm.setMatrixAt(i,m4); });
       this.world.add(wm); this.waterTex = wt;
@@ -194,8 +204,8 @@ const R3D = {
     // 壁
     const h = th.wallH;
     const wgeo = new THREE.BoxGeometry(1, h, 1); wgeo.translate(0, h/2, 0);
-    const side = new THREE.MeshLambertMaterial({map:this.tex(th.wall[0], th.wall[1])});
-    const top = new THREE.MeshLambertMaterial({color:th.top, map:this.tex(th.wall[0], th.top)});
+    const side = this.fadeMat(new THREE.MeshLambertMaterial({map:this.tex(th.wall[0], th.wall[1])}));
+    const top = this.fadeMat(new THREE.MeshLambertMaterial({color:th.top, map:this.tex(th.wall[0], th.top)}));
     const wl = new THREE.InstancedMesh(wgeo, [side,side,top,side,side,side], walls.length);
     wl.castShadow = true; wl.receiveShadow = true;
     const rnd2 = seededRand(W*H + walls.length);
@@ -203,7 +213,7 @@ const R3D = {
     this.world.add(wl);
     // 装飾
     const decoPos = walls.filter(()=>rnd2()<0.35);
-    const addInst = (geo, mat, list, f) => { const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = true; list.forEach((p,i)=>{ f(p,m4); im.setMatrixAt(i,m4); }); this.world.add(im); return im; };
+    const addInst = (geo, mat, list, f) => { this.fadeMat(mat); const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = true; list.forEach((p,i)=>{ f(p,m4); im.setMatrixAt(i,m4); }); this.world.add(im); return im; };
     const decoMeshes = [];
     if (th.deco==="tree"||th.deco==="palm"){
       const trunk = new THREE.CylinderGeometry(0.07,0.1,0.7,6); trunk.translate(0,0.35,0);
@@ -224,6 +234,16 @@ const R3D = {
       const color = th.deco==="gold" ? "#ffd860" : th.crystal;
       decoMeshes.push([addInst(g, new THREE.MeshStandardMaterial({color, emissive:color, emissiveIntensity:0.8, roughness:0.2, metalness:0.1, transparent:true, opacity:0.9}), decoPos, ([x,y],m)=>{ const s=0.5+rnd2()*0.8; m.makeRotationY(rnd2()*3); m.scale(new THREE.Vector3(s,s,s)); m.setPosition(x+(rnd2()-0.5)*0.4,h,y+(rnd2()-0.5)*0.4); }), decoPos]);
     }
+    const wallDecoN = decoMeshes.length;
+    // 壁際の接地影(奥行き感)
+    { const c = document.createElement("canvas"); c.width = 4; c.height = 64; const g = c.getContext("2d"); const gr = g.createLinearGradient(0,0,0,64); gr.addColorStop(0,"rgba(0,0,0,.42)"); gr.addColorStop(1,"rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0,0,4,64);
+      const at = new THREE.CanvasTexture(c); const edges = [];
+      for (const [x,y,isW] of floors){ if (isW) continue; for (const [dx,dy,rot] of [[0,-1,0],[1,0,-Math.PI/2],[0,1,Math.PI],[-1,0,Math.PI/2]]) if (t[(y+dy)*W+x+dx]===T_WALL) edges.push([x,y,rot]); }
+      if (edges.length){ const eg = new THREE.PlaneGeometry(1,0.45); eg.rotateX(-Math.PI/2); eg.translate(0,0.006,-0.275);
+        const em = this.fadeMat(new THREE.MeshBasicMaterial({map:at, transparent:true, depthWrite:false}));
+        const im = new THREE.InstancedMesh(eg, em, edges.length);
+        edges.forEach(([x,y,rot],i)=>{ m4.makeRotationY(rot); m4.setPosition(x,0,y); im.setMatrixAt(i,m4); });
+        this.world.add(im); decoMeshes.push([im, edges]); } }
     // 床の小物(見た目だけ)
     const tufts = floors.filter(f=>!f[2] && rnd2()<0.08);
     if (tufts.length && th.deco!=="none"){
@@ -231,7 +251,7 @@ const R3D = {
       const tm = addInst(g, new THREE.MeshLambertMaterial({color: new THREE.Color(th.floor[1]).multiplyScalar(0.7)}), tufts, ([x,y],m)=>{ m.makeScale(1,0.6+rnd2(),1); m.setPosition(x+(rnd2()-0.5)*0.8,0,y+(rnd2()-0.5)*0.8); });
       tm.castShadow = false; decoMeshes.push([tm, tufts]);
     }
-    this.terrain = {map, floors, walls, waters, fl, wl, wm, decoMeshes, wallH:h, decoSet:new Set(decoMeshes.map(d=>d[0]))};
+    this.terrain = {map, floors, walls, waters, fl, wl, wm, decoMeshes, wallH:h, decoSet:new Set(decoMeshes.slice(0, wallDecoN).map(d=>d[0]))};
     this.fogSig = "";
     // 範囲プレビュー用
     const pg = new THREE.PlaneGeometry(0.94,0.94); pg.rotateX(-Math.PI/2);
@@ -244,6 +264,7 @@ const R3D = {
     if (!opts.noStairs) this.stairs = this.makeStairs(th);
     // 漂う粒子
     this.makeMotes(th);
+    this.makeMarkers(); this.weatherKind = undefined;
   },
   makeStairs(th){
     const g = new THREE.Group();
@@ -263,69 +284,91 @@ const R3D = {
     const m = new THREE.PointsMaterial({color:th.motes[0], size:0.07, transparent:true, opacity:th.motes[1], depthWrite:false, blending:THREE.AdditiveBlending});
     this.motes = new THREE.Points(g, m); this.world.add(this.motes);
   },
-  // 霧(未踏の場所は隠し、見えていない場所は暗く)
-  updateFog(seenFn, visFn, cut){
+  // 霧(未踏の場所は隠し、見えていない場所は暗く) — 目標値を決め、frameで滑らかに近づける
+  updateFog(seenFn, visFn, cuts){
     const T = this.terrain; if (!T) return;
-    const m4 = new THREE.Matrix4(), c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0,0,0);
-    const dim = new THREE.Color(0.42,0.42,0.5), full = new THREE.Color(1,1,1);
-    const setList = (mesh, list, yf, scaleFn) => {
-      list.forEach(([x,y,isW],i) => {
-        const s = seenFn(x,y);
-        if (!s){ mesh.setMatrixAt(i, zero); return; }
-        mesh.getMatrixAt(i, m4);
-        if (m4.elements[0]===0){ if (scaleFn) scaleFn(x,y,m4); else m4.makeTranslation(x, yf(isW), y); mesh.setMatrixAt(i, m4); }
-        mesh.setColorAt(i, visFn(x,y) ? full : dim);
-      });
-      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    };
-    if (!T.base){ // 初回: 元の行列を保存
-      T.base = new Map();
-      const save = (mesh) => { const arr = []; for (let i=0;i<mesh.count;i++){ const m = new THREE.Matrix4(); mesh.getMatrixAt(i,m); arr.push(m); } T.base.set(mesh, arr); };
-      save(T.fl); save(T.wl); if (T.wm) save(T.wm); for (const [dm] of T.decoMeshes) save(dm);
+    if (!T.fade){
+      T.fade = [];
+      const reg = (mesh, list, isWall) => {
+        const n = list.length, base = [];
+        for (let i=0;i<n;i++){ const m = new THREE.Matrix4(); mesh.getMatrixAt(i,m); base.push(m); }
+        const attr = this.addFade(mesh);
+        const st = {mesh, list, base, attr, isWall, a:new Float32Array(n), ta:new Float32Array(n), b:new Float32Array(n).fill(0.42), tb:new Float32Array(n), h:new Float32Array(n).fill(1), th:new Float32Array(n).fill(1)};
+        if (!mesh.instanceColor){ mesh.setColorAt(0, new THREE.Color(1,1,1)); }
+        T.fade.push(st); return st;
+      };
+      reg(T.fl, T.floors); reg(T.wl, T.walls, true); if (T.wm) reg(T.wm, T.waters);
+      for (const [dm, list] of T.decoMeshes) reg(dm, list, T.decoSet.has(dm) ? "deco" : false);
+      this.fogDirty = true;
     }
-    const apply = (mesh, list) => {
-      const base = T.base.get(mesh);
-      list.forEach((p,i) => {
+    const cutSet = new Set();
+    for (const c of (cuts||[])) for (let dy=1; dy<=c.r; dy++) for (let dx=-c.r-dy; dx<=c.r+dy; dx++) cutSet.add((c.x+dx)+","+(c.y+dy));
+    for (const st of T.fade){
+      st.list.forEach((p,i) => {
         const x = Math.round(p[0]), y = Math.round(p[1]);
-        if (!seenFn(x,y)){ mesh.setMatrixAt(i, zero); return; }
-        if (cut && (mesh===T.wl || T.decoSet.has(mesh)) && y>cut.y && y-cut.y<=4 && Math.abs(x-cut.x)<=4+(y-cut.y)){
-          if (mesh===T.wl){ m4.copy(base[i]); m4.elements[5] *= 0.18; mesh.setMatrixAt(i, m4); } else mesh.setMatrixAt(i, zero);
-        } else mesh.setMatrixAt(i, base[i]);
-        mesh.setColorAt(i, visFn(x,y) ? full : dim);
+        st.ta[i] = seenFn(x,y) ? 1 : 0;
+        st.tb[i] = visFn(x,y) ? 1 : 0.42;
+        if (st.isWall){ const cut = cutSet.has(x+","+y); if (st.isWall==="deco"){ if (cut) st.ta[i] = 0; } else st.th[i] = cut ? 0.16 : 1; }
       });
-      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    };
-    apply(T.fl, T.floors); apply(T.wl, T.walls); if (T.wm) apply(T.wm, T.waters);
-    for (const [dm, list] of T.decoMeshes) apply(dm, list);
+    }
+    this.fogDirty = true;
+  },
+  animateFog(dt, instant){
+    const T = this.terrain; if (!T || !T.fade || !this.fogDirty) return;
+    const k = instant ? 1 : 1 - Math.pow(0.0005, dt); // 約0.35秒でなじむ
+    const m4 = new THREE.Matrix4(), sc = new THREE.Matrix4(), col = new THREE.Color();
+    let moving = false;
+    for (const st of T.fade){
+      let changed = false;
+      for (let i=0;i<st.a.length;i++){
+        const da = st.ta[i]-st.a[i], db = st.tb[i]-st.b[i], dh = st.th[i]-st.h[i];
+        if (Math.abs(da)<0.003 && Math.abs(db)<0.003 && Math.abs(dh)<0.003){ if (da||db||dh){ st.a[i]=st.ta[i]; st.b[i]=st.tb[i]; st.h[i]=st.th[i]; changed = true; } else continue; }
+        else { st.a[i] += da*k; st.b[i] += db*k; st.h[i] += dh*k; changed = true; moving = true; }
+        st.attr.array[i] = st.a[i];
+        col.setScalar(st.b[i]); st.mesh.setColorAt(i, col);
+        // 出現時は少し下からせり上がる
+        m4.copy(st.base[i]);
+        if (st.h[i] !== 1 || st.a[i] < 1){ sc.makeScale(1, Math.max(0.001, st.h[i]), 1); m4.multiply(sc); m4.elements[13] -= (1-st.a[i])*0.35; }
+        st.mesh.setMatrixAt(i, st.a[i] < 0.01 ? sc.makeScale(0,0,0) : m4);
+      }
+      if (changed){ st.attr.needsUpdate = true; st.mesh.instanceMatrix.needsUpdate = true; if (st.mesh.instanceColor) st.mesh.instanceColor.needsUpdate = true; }
+    }
+    this.fogDirty = moving;
   },
 
   // ---------- ユニット ----------
   makeUnit(u){
     const grp = new THREE.Group();
     const ringCol = u.side==="enemy" ? "#ff4a4a" : "#4ab8ff";
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.36,24).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:"#000", transparent:true, opacity:0.3, depthWrite:false}));
-    shadow.position.y = 0.015; grp.add(shadow);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.36,0.44,32).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:ringCol, transparent:true, opacity:0.9, depthWrite:false}));
-    ring.position.y = 0.02; grp.add(ring);
-    const arrowShape = new THREE.Shape(); arrowShape.moveTo(0,0.62); arrowShape.lineTo(0.14,0.44); arrowShape.lineTo(-0.14,0.44); arrowShape.lineTo(0,0.62);
-    const arrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:ringCol, side:THREE.DoubleSide, depthWrite:false}));
-    arrow.position.y = 0.025; const arrowPivot = new THREE.Group(); arrowPivot.add(arrow); grp.add(arrowPivot);
-    const mat = new THREE.MeshBasicMaterial({transparent:true, alphaTest:0.35, side:THREE.DoubleSide});
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.34,24).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:"#000", transparent:true, opacity:0.35, depthWrite:false}));
+    shadow.position.y = 0.012; shadow.scale.set(1,1,0.75); grp.add(shadow);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.38,0.45,40).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:ringCol, transparent:true, opacity:0.85, depthWrite:false}));
+    ring.position.y = 0.018; grp.add(ring);
+    // 向き: 輪の外に大きめの矢印(縁取り付き)
+    const shp = (s) => { const sh = new THREE.Shape(); sh.moveTo(0,0.78*s); sh.lineTo(0.2*s,0.5*s); sh.lineTo(0.08*s,0.5*s); sh.lineTo(0.08*s,0.44*s); sh.lineTo(-0.08*s,0.44*s); sh.lineTo(-0.08*s,0.5*s); sh.lineTo(-0.2*s,0.5*s); sh.lineTo(0,0.78*s); return sh; };
+    const arrowOut = new THREE.Mesh(new THREE.ShapeGeometry(shp(1.12)).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:"#000", transparent:true, opacity:0.6, depthWrite:false}));
+    const arrow = new THREE.Mesh(new THREE.ShapeGeometry(shp(1)).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:ringCol, depthWrite:false, transparent:true}));
+    arrowOut.position.y = 0.02; arrow.position.y = 0.024; arrowOut.position.z = 0.02;
+    const arrowPivot = new THREE.Group(); arrowPivot.add(arrowOut, arrow); grp.add(arrowPivot);
+    const mat = new THREE.MeshBasicMaterial({transparent:true, alphaTest:0.3, side:THREE.DoubleSide, opacity:0});
     const board = new THREE.Mesh(new THREE.PlaneGeometry(1,1), mat);
-    board.castShadow = true;
+    board.renderOrder = 3;
     const boardPivot = new THREE.Group(); boardPivot.add(board); grp.add(boardPivot);
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({transparent:true, depthTest:false}));
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({transparent:true, depthTest:false, opacity:0}));
     label.renderOrder = 10; grp.add(label);
-    const o = {u, group:grp, board, boardPivot, ring, arrowPivot, label, mat, x:u.x, y:u.y, fx:u.x, fy:u.y, t0:0, flip:1, phase:Math.random()*6, h:1, hit:0, lunge:null, labelKey:"", dying:0};
+    const o = {u, group:grp, board, boardPivot, ring, arrow, arrowPivot, label, mat, shadow, x:u.x, y:u.y, fx:u.x, fy:u.y, t0:0, flip:1, phase:Math.random()*6, h:1, w:1, hit:0, lunge:null, labelKey:"", dying:0, alpha:0, vis:true, nextPart:0};
     this.charTexture(u.cid, e => {
       mat.map = e.tex; mat.needsUpdate = true;
-      const H = e.small ? 0.72 : e.aspect>1.3 ? 0.85 : 1.0, Wd = Math.min(1.05, H*e.aspect), Hh = Wd/e.aspect;
-      board.scale.set(Wd, Hh, 1); board.position.y = Hh/2; o.h = Hh;
-      board.customDepthMaterial = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking, map:e.tex, alphaTest:0.35});
+      const H = e.small ? 0.7 : e.aspect>1.3 ? 0.9 : 1.08;
+      o.w = Math.min(1.1, H*e.aspect); o.h = o.w/e.aspect;
     });
     grp.position.set(u.x, 0, u.y);
     this.fxGroup.add(grp);
     return o;
+  },
+  ensureShield(o, on){
+    if (on && !o.shieldMesh){ o.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(0.55,24,16), new THREE.MeshBasicMaterial({color:"#8fd8ff", transparent:true, opacity:0.22, depthWrite:false, blending:THREE.AdditiveBlending})); o.shieldMesh.position.y = 0.5; o.group.add(o.shieldMesh); }
+    if (o.shieldMesh) o.shieldMesh.visible = !!on;
   },
   drawLabel(o){
     const u = o.u, lead = RUN && u===RUN.party[0];
@@ -342,7 +385,7 @@ const R3D = {
     if (st){ g.textAlign = "left"; g.font = "22px sans-serif"; g.fillText(st, 220, 39); }
     if (!o.label.material.map){ o.label.material.map = new THREE.CanvasTexture(c); o.label.material.map.encoding = THREE.sRGBEncoding; }
     o.label.material.map.needsUpdate = true;
-    o.label.scale.set(1.3, 0.325, 1);
+    o.label.scale.set(0.95, 0.24, 1);
   },
   syncUnits(list, visFn){
     const now = performance.now();
@@ -356,14 +399,17 @@ const R3D = {
       if (o.x!==u.x || o.y!==u.y){
         const far = Math.max(Math.abs(u.x-o.x), Math.abs(u.y-o.y)) > 1;
         o.sx = far ? u.x : o.fx; o.sy = far ? u.y : o.fy; o.x = u.x; o.y = u.y; o.t0 = now;
+        if (!far && o.vis) this.burst(o.sx, o.sy, "#d8d0c0", 3, 0.05, 0.25);
         if (far){ o.fx = u.x; o.fy = u.y; this.burst(u.x, u.y, "#c8a8ff", 14, 0.4); }
       }
       const [dx] = DIRS[u.dir]; if (dx) o.flip = dx<0 ? -1 : 1;
       o.arrowPivot.rotation.y = -Math.atan2(DIRS[u.dir][0], -DIRS[u.dir][1]);
       const lead = RUN && u===RUN.party[0];
       o.ring.material.color.set(u.side==="enemy" ? "#ff4a4a" : lead ? "#ffcf3a" : "#4ab8ff");
-      o.arrowPivot.children[0].material.color.copy(o.ring.material.color);
-      o.group.visible = visFn(u);
+      o.arrow.material.color.copy(o.ring.material.color);
+      o.vis = visFn(u);
+      if (o.vis) o.group.visible = true;
+      this.ensureShield(o, u.shield>0);
       this.drawLabel(o);
     }
     for (const [id,o] of this.units) if (!alive.has(id) && !o.dying){ o.dying = now; if (o.group.visible) this.burst(o.fx, o.fy, "#ffffff", 18, 0.5); }
@@ -433,11 +479,46 @@ const R3D = {
     const glow = new THREE.PointLight(color, 1.2, 2.5); if (!sprite) obj.add(glow);
     this.fx.push({obj, life, t0:performance.now(), upd:k=>{ obj.position.set(from[0]+(to[0]-from[0])*k, 0.55+Math.sin(k*Math.PI)*0.25, from[1]+(to[1]-from[1])*k); if (sprite) obj.material.rotation = k*8; }, end:()=>{ if (!sprite) this.burst(to[0],to[1],color,10,0.55); }});
   },
-  popText(x, y, text, color, big){
-    const d = document.createElement("div"); d.className = "pop" + (big?" big":""); d.textContent = text; d.style.color = color;
+  popText(x, y, text, color, big, cls){
+    const d = document.createElement("div"); d.className = "pop" + (big?" big":"") + (cls?" "+cls:""); d.textContent = text; d.style.color = color;
     this.layer.appendChild(d);
     const t0 = performance.now(), life = big ? 1100 : 850;
     this.fx.push({dom:d, life, t0, upd:k=>{ const v = new THREE.Vector3(x, 1.25 + k*0.6, y).project(this.camera); const w = this.container.clientWidth, h = this.container.clientHeight; d.style.transform = `translate(${(v.x*0.5+0.5)*w}px, ${(-v.y*0.5+0.5)*h}px) translate(-50%,-50%) scale(${k<0.12?0.6+k*3.4:1})`; d.style.opacity = k>0.7 ? (1-k)/0.3 : 1; }});
+  },
+  zzz(o){
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({map:this.emojiTex("💤"), transparent:true, depthTest:false})); s.scale.set(0.35,0.35,1);
+    this.fxGroup.add(s); const x0 = o.fx, z0 = o.fy, y0 = o.h*(this.vcomp||1)*0.8;
+    this.fx.push({obj:s, life:1200, t0:performance.now(), upd:k=>{ s.position.set(x0+0.2+Math.sin(k*6)*0.1, y0+k*0.6, z0); s.material.opacity = 1-k; }});
+  },
+  makeMarkers(){
+    const g = new THREE.PlaneGeometry(0.9,0.9).rotateX(-Math.PI/2);
+    const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"); x.strokeStyle = "#fff"; x.lineWidth = 6; x.setLineDash([12,8]); x.strokeRect(5,5,54,54);
+    const t = new THREE.CanvasTexture(c);
+    this.front = new THREE.Mesh(g, new THREE.MeshBasicMaterial({map:t, color:"#ffd84a", transparent:true, depthWrite:false})); this.world.add(this.front);
+    this.cursor = new THREE.Mesh(g.clone(), new THREE.MeshBasicMaterial({map:t, color:"#9fe0ff", transparent:true, opacity:0.55, depthWrite:false})); this.world.add(this.cursor);
+  },
+  makeWeather(w){
+    if (this.weatherObj){ this.world.remove(this.weatherObj); this.weatherObj = null; }
+    this.weatherKind = w;
+    if (!w || w==="sun") return;
+    const n = w==="snow" ? 500 : 700, pos = new Float32Array(n*3);
+    for (let i=0;i<n;i++){ pos[i*3] = (Math.random()-0.5)*26; pos[i*3+1] = Math.random()*9; pos[i*3+2] = (Math.random()-0.5)*22; }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos,3));
+    const m = new THREE.PointsMaterial({color: w==="snow" ? "#ffffff" : "#a8c8ff", size: w==="snow" ? 0.11 : 0.06, transparent:true, opacity: w==="snow" ? 0.9 : 0.6, depthWrite:false});
+    this.weatherObj = new THREE.Points(g, m); this.world.add(this.weatherObj);
+  },
+  weatherFrame(now, dt){
+    const w = RUN?.weather;
+    if (w !== this.weatherKind){ this.makeWeather(w); if (w==="sun"){ this.sun.intensity = (this.theme.sun[1]*0.6)*1.35; } else if (this.theme) this.sun.intensity = this.theme.sun[1]*0.6*(w==="rain"||w==="storm"?0.7:1); }
+    if (this.weatherObj){
+      const a = this.weatherObj.geometry.attributes.position.array, sp = this.weatherKind==="snow" ? 1.2 : 11;
+      for (let i=0;i<a.length;i+=3){ a[i+1] -= sp*dt; if (this.weatherKind==="snow") a[i] += Math.sin(now/600+i)*dt*0.3; else a[i] -= dt*1.5; if (a[i+1] < 0){ a[i+1] = 9; } }
+      this.weatherObj.geometry.attributes.position.needsUpdate = true;
+      this.weatherObj.position.set(this.camTarget.x, 0, this.camTarget.z);
+    }
+    if (w==="storm" && Math.random() < dt*0.12){ this.flashT = now; SND.play("explode"); }
+    const fk = (now - (this.flashT||0))/250; this.hemiBoost = fk<1 ? (1-fk)*1.6 : 0;
+    if (this.theme && !RUN.map.dark) this.hemi.intensity = this.theme.hemi[2]*0.55*(w==="rain"||w==="storm"?0.8:1) + this.hemiBoost;
   },
   shake(ms=400, amp=0.25){ this.shakeT = performance.now()+ms; this.shakeAmp = amp; },
   event(e){
@@ -463,6 +544,9 @@ const R3D = {
       if (mv.cat==="虚空"){ for (const [x,y] of tiles) if (unitAt(x,y)) this.ringFx(x,y,"#9a6aff",1.2,500); }
     } else if (e.type==="throw"){ this.projectile(e.from, e.to, "#fff", 220, e.icon); }
     else if (e.type==="shake"){ this.shake(500, 0.35); }
+    else if (e.type==="abil"){ const o = this.units.get(e.u.uid); if (o){ this.popText(o.x, o.y, "✦"+e.name, "#ffe9a0", false, "abil"); this.ringFx(o.x, o.y, "#ffd860", 1.2, 450); } }
+    else if (e.type==="summon"){ this.column(e.u.x, e.u.y, "#a0ffd0", 900); this.burst(e.u.x, e.u.y, "#a0ffd0", 20, 0.3, 0.7); }
+    else if (e.type==="crit"){ this.punch = performance.now(); }
   },
 
   // ---------- フレーム ----------
@@ -476,6 +560,7 @@ const R3D = {
       if (k>=1){ f.end?.(); if (f.obj){ this.fxGroup.remove(f.obj); f.obj.traverse?.(n=>{ n.geometry?.dispose(); n.material?.dispose(); }); } if (f.dom) f.dom.remove(); return false; }
       f.upd(Math.max(0,k), dt); return true;
     });
+    this.animateFog(dt);
     if (this.waterTex){ this.waterTex.offset.x = (now/9000)%1; this.waterTex.offset.y = (now/13000)%1; }
     if (this.motes){ const a = this.motes.geometry.attributes.position.array; for (let i=1;i<a.length;i+=3){ a[i] += dt*0.25; if (a[i]>4) a[i] = 0; } this.motes.geometry.attributes.position.needsUpdate = true; this.motes.position.set(this.camTarget.x, 0, this.camTarget.z); }
     if (this.stairs){ this.stairs.userData.ring.scale.setScalar(1+Math.sin(now/300)*0.08); this.stairs.userData.beam.material.opacity = 0.1+Math.sin(now/400)*0.04; }
@@ -483,7 +568,7 @@ const R3D = {
     // ユニットのアニメーション
     const yaw = Math.atan2(this.camera.position.x - this.camTarget.x, this.camera.position.z - this.camTarget.z);
     for (const [id,o] of this.units){
-      const k = Math.min(1, (now-o.t0)/120);
+      const k = Math.min(1, (now-o.t0)/135);
       if (k<1){ o.fx = o.sx + (o.x-o.sx)*k; o.fy = o.sy + (o.y-o.sy)*k; } else { o.fx = o.x; o.fy = o.y; }
       let ox = 0, oz = 0, oy = k<1 ? Math.sin(k*Math.PI)*0.12 : 0;
       if (o.lunge){ const lk = (now-o.lunge.t0)/180; if (lk>=1) o.lunge = null; else { const s = Math.sin(lk*Math.PI)*0.35; ox = o.lunge.dx*s; oz = o.lunge.dy*s; } }
@@ -492,12 +577,24 @@ const R3D = {
       const asleep = o.u.status && (o.u.status.sleep || o.u.status.frz || o.u.status.stiff);
       const bob = asleep ? 0 : Math.sin(now/420 + o.phase)*0.025;
       o.group.position.set(o.fx+ox, 0, o.fy+oz);
-      o.boardPivot.quaternion.copy(this.camera.quaternion);
-      if (asleep) o.boardPivot.rotateZ(0.25);
+      // 板は垂直に立て(壁にめり込まない)、カメラの俯角ぶん縦に伸ばして見た目を元の絵に近づける
+      o.boardPivot.rotation.set(0, yaw, asleep ? 0.25 : 0);
+      const comp = this.vcomp || 1;
+      o.board.scale.set(o.w * o.flip, o.h * comp, 1); o.board.position.y = o.h*comp/2;
+      // フェード
+      o.alpha += ((o.vis ? 1 : 0) - o.alpha) * Math.min(1, dt*8);
+      if (!o.vis && o.alpha < 0.02){ o.group.visible = false; }
+      o.mat.opacity = o.alpha; o.label.material.opacity = o.alpha; o.ring.material.opacity = 0.85*o.alpha; o.shadow.material.opacity = 0.35*o.alpha; o.arrow.material.opacity = o.alpha; o.arrowPivot.children[0].material.opacity = 0.6*o.alpha;
+      if (o.shieldMesh) o.shieldMesh.material.opacity = (0.18 + Math.sin(now/200)*0.05) * o.alpha;
+      // 向き矢印の脈動
+      const ps = 1 + Math.sin(now/220 + o.phase)*0.06; o.arrowPivot.scale.set(ps,1,ps);
+      // 状態異常の粒子
+      if (o.vis && now > o.nextPart && o.u.status){ const st = o.u.status; o.nextPart = now + 700;
+        if (st.sleep) this.zzz(o); else if (st.psn||st.tox||st.miasma) this.burst(o.fx, o.fy, "#c060ff", 4, 0.6, 0.15); else if (st.burn) this.burst(o.fx, o.fy, "#ff7a2a", 5, 0.4, 0.2); else if (st.para) this.burst(o.fx, o.fy, "#ffe94a", 4, 0.7, 0.4); else if (st.conf) this.burst(o.fx, o.fy, "#ffffff", 3, 1.1, 0.3); }
       o.board.scale.x = Math.abs(o.board.scale.x) * o.flip;
       o.boardPivot.position.y = oy + bob;
       if (o.u.status?.frz) o.mat.color.setRGB(0.6,0.85,1);
-      o.label.position.y = o.h + 0.28 + oy;
+      o.label.position.y = o.h*(this.vcomp||1)*0.62 + 0.42 + oy;
       if (o.dying){ const dk = (now-o.dying)/450; if (dk>=1){ this.fxGroup.remove(o.group); this.units.delete(id); continue; } o.boardPivot.rotation.y += dk*10; o.group.scale.setScalar(1-dk); }
     }
     this.renderer.render(this.scene, this.camera);
@@ -509,13 +606,19 @@ const R3D = {
     const menuUp = !$("#modal").hidden && $("#modal").classList.contains("clear");
     const want = new THREE.Vector3(tx, 0, tz + (menuUp ? 1.6 : 0));
     this.camTarget.lerp(want, 1 - Math.pow(0.001, dt));
-    const z = this.zoom * (SAVE.settings.camDist || 1) * (this.camera.aspect < 0.8 ? 1.3 : 1);
-    const off = new THREE.Vector3(0, 10.5*z, 5.4*z);
+    const pk = (now - (this.punch||0))/260; const punchZ = pk<1 ? 1 - Math.sin(pk*Math.PI)*0.07 : 1;
+    const z = punchZ * this.zoom * (SAVE.settings.camDist || 1) * (this.camera.aspect < 0.8 ? 1.3 : 1);
+    const off = new THREE.Vector3(0, 9.2*z, 6.4*z);
     this.camera.position.copy(this.camTarget).add(off);
     if (now < this.shakeT){ const a = this.shakeAmp * (this.shakeT-now)/500; this.camera.position.x += (Math.random()-0.5)*a; this.camera.position.y += (Math.random()-0.5)*a; }
     this.camera.lookAt(this.camTarget.x, 0.3, this.camTarget.z - 0.2);
+    { const dy = this.camera.position.y - 0.5, dz = this.camera.position.z - this.camTarget.z; const pitch = Math.atan2(dy, Math.max(0.1,dz)); this.vcomp = Math.min(1.9, 1/Math.max(0.5, Math.cos(pitch))) ; }
     this.sun.position.set(this.camTarget.x - 6, 14, this.camTarget.z + 4); this.sun.target.position.copy(this.camTarget);
     this.lamp.position.set(tx, 1.6, tz);
+    if (this.front){ const [dx,dy] = DIRS[L.dir]; this.front.position.set(tx+dx, 0.03, tz+dy); this.front.material.opacity = 0.35 + Math.sin(now/250)*0.12; this.front.visible = !preview; }
+    if (this.cursor){ this.cursor.visible = !!this.hoverTile && !preview; if (this.hoverTile) this.cursor.position.set(this.hoverTile[0], 0.035, this.hoverTile[1]); }
+    this.weatherFrame(now, dt);
+    const lowHp = L.hp/L.maxhp; document.getElementById("map-wrap").classList.toggle("danger", lowHp <= 0.25);
     // プレビュー
     const m4 = new THREE.Matrix4();
     if (preview){ let i=0; for (const [x,y] of preview.tiles){ if (i>=400) break; m4.makeTranslation(x,0.03,y); this.prevMesh.setMatrixAt(i++,m4); } this.prevMesh.count = i; this.prevMesh.instanceMatrix.needsUpdate = true;
@@ -536,7 +639,9 @@ const R3D = {
       else this.lamp.intensity = 0.35;
     }
     const sig = R.turn+":"+L.x+","+L.y+":"+m.seen.reduce?.length;
-    this.updateFog((x,y)=>m.seen[y*m.W+x], (x,y)=>inSight(L,x,y), {x:L.x, y:L.y});
+    const cuts = [{x:L.x, y:L.y, r:3}];
+    for (const u of R.units) if (u!==L && u.hp>0 && (u.side!=="enemy" || inSight(L,u.x,u.y))) cuts.push({x:u.x, y:u.y, r:1});
+    this.updateFog((x,y)=>m.seen[y*m.W+x], (x,y)=>inSight(L,x,y), cuts);
     this.stairs.position.set(R.stairs.x, 0, R.stairs.y);
     this.stairs.visible = !!(m.seen[R.stairs.y*m.W+R.stairs.x] || m.stairsKnown);
     this.syncUnits(R.units, u => u.side!=="enemy" || inSight(L,u.x,u.y));
@@ -566,8 +671,8 @@ const R3D = {
     this.mapRef = null;
     this.applyTheme(th); this.scene.fog.near = 12; this.scene.fog.far = 30;
     this.buildTerrain({W,H,t}, th, {noStairs:true});
-    this.stairs = null;
-    this.updateFog(()=>true, ()=>true);
+    this.stairs = null; this.front.visible = false; this.cursor.visible = false;
+    this.updateFog(()=>true, ()=>true); this.animateFog(0, true);
     this.lamp.intensity = 0;
     const fake = ids.slice(0,7).map((cid,i)=>({uid:"show"+i, cid, side:i%3===2?"enemy":"party", x:3+((i*3)%9), y:3+((i*2)%5), dir:4, hp:1, maxhp:1, lv:1, status:{}}));
     for (const [,o] of this.units) this.fxGroup.remove(o.group); this.units.clear();
@@ -579,6 +684,7 @@ const R3D = {
     const r = 9;
     this.camera.position.set(this.camTarget.x + Math.sin(a)*r, 5.2, this.camTarget.z + Math.cos(a)*r);
     this.camera.lookAt(this.camTarget.x, 0.6, this.camTarget.z);
+    this.vcomp = 1.35;
     this.sun.position.set(this.camTarget.x-6, 14, this.camTarget.z+4); this.sun.target.position.copy(this.camTarget);
     // ときどき跳ねる
     for (const [,o] of this.units){ if (Math.random()<0.004) o.t0 = now, o.sx = o.x, o.sy = o.y; o.flip = Math.sin(a*3+o.phase)>0?1:-1; }

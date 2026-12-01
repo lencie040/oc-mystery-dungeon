@@ -18,26 +18,49 @@ function calcStats(cid, lv, mul=1){
   return {maxhp: Math.floor(((2*H+31)*lv/100 + lv + 10) * mul), a:f(A), b:f(B), c:f(C), d:f(D), s:f(S)};
 }
 const expFor = lv => Math.floor(lv*lv*lv*0.8);
-function makeUnit(cid, lv, side, mul=1){
+function pickAbilSlot(cid, side){
+  const slots = abilSlots(cid);
+  if (!slots.length) return null;
+  if (side==="enemy"){ const n = slots.filter(i=>i<2); return n.length ? pick(n) : null; }
+  let sel = SAVE?.abilSel?.[cid] ?? slots[0];
+  if (sel===2 && !dreamUnlocked(cid)) sel = slots[0];
+  return slots.includes(sel) ? sel : slots[0];
+}
+function makeUnit(cid, lv, side, mul=1, slot){
   const st = calcStats(cid, lv, mul);
+  const aslot = slot!==undefined ? slot : pickAbilSlot(cid, side);
+  const hpm = (aslot!==null && abilOf(cid,aslot)?.fx.statMul?.hp) || 1;
+  st.maxhp = Math.max(1, Math.round(st.maxhp*hpm));
   if (side!=="enemy") st.maxhp += 10; // 味方ボーナス(ポケダンの主人公補正相当)
   const ls = learnset(cid).filter(l => l.lv <= lv).slice(-4);
   return {uid: Math.random().toString(36).slice(2,9), cid, side, lv, exp: expFor(lv), mul, ...st, hp: st.maxhp,
     stg:{a:0,b:0,c:0,d:0,spd:0,acc:0,eva:0,mot:0}, status:{}, x:0, y:0, dir:4,
     moves: ls.map(l => ({name:l.name, pp:MOVES[l.name].pp, max:MOVES[l.name].pp, on:true})),
-    tactic:"follow", lastMove:null, boost:0};
+    tactic:"follow", lastMove:null, boost:0, abil: aslot===null ? null : {slot:aslot}, af:{}, shield:0};
 }
 const unitName = u => CHARS[u.cid].name;
 function stageMul(s){ return s>=0 ? (2+s)/2 : 2/(2-s); }
 function accMul(s){ return s>=0 ? (3+s)/3 : 3/(3-s); }
-function effStat(u, k){
-  let v = u[k] * stageMul(u.stg[k]) * (1 + 0.1*u.stg.mot);
+function abilStatMul(u, k){
+  const f = afx(u); let m = 1;
+  if (f.statMul && f.statMul[k]) m *= f.statMul[k];
+  if (f.weatherCond && f.weatherCond.statMul && RUN?.weather===f.weatherCond.w) m *= f.weatherCond.statMul[k] || 1;
+  if (f.marvel && k==="b" && Object.keys(u.status).some(s=>STATUS_NAME[s])) m *= 1.5;
+  if (f.hpAbove && k==="c" && u.hp >= u.maxhp*f.hpAbove.th) m *= f.hpAbove.c;
+  if (u.af?.stack && u.af.stack[k]) m *= u.af.stack[k];
+  if (f.allyBoost && RUN && (k==="a"||k==="c"||k==="s")){ const mate = RUN.party[1]; if (mate && mate!==u && u.side!=="enemy") return m * (1 + f.allyBoost * mate[k]/Math.max(1,u[k])); }
+  return m;
+}
+function effStat(u, k, ignoreStages){
+  const sk = ignoreStages ? 0 : u.stg[k], mk = ignoreStages ? 0 : u.stg.mot;
+  let v = u[k] * stageMul(sk) * (1 + 0.1*mk) * abilStatMul(u, k);
   if ((k==="a"||k==="c") && u.boost) v *= 1 + 0.25*u.boost;
   if (k==="a" && u.status.burn) v *= 0.5;
   return Math.max(1, v);
 }
 function speedActs(u, turn){
-  let s = u.stg.spd + (u.status.quick?1:0) - (u.status.slow?1:0) - (u.status.para?1:0);
+  const f = afx(u);
+  let s = u.stg.spd + (u.status.quick?1:0) - (u.status.slow?1:0) - (u.status.para?1:0) + (f.weatherCond?.spd && RUN?.weather===f.weatherCond.w ? 1 : 0);
   s = clamp(s, -1, 2);
   if (s < 0) return turn%2 ? 0 : 1;
   return s+1;
@@ -47,7 +70,10 @@ function speedActs(u, turn){
 function genFloor(){
   const R = RUN, D = DIFFS[R.diff];
   const W = 52, H = 34;
-  R.stairs = {x:0,y:0}; R.leaderActs = 1; R.itemsKnown = false;
+  R.stairs = {x:0,y:0}; R.leaderActs = 1; R.itemsKnown = false; R.floorReady = false;
+  { const dgid = R.dg, r0 = Math.random(); const bias = {beach:"sun",forest:"rain",hill:"storm",trench:"rain",sanctum:"sun",kitchen:"sun",void:"storm",end:"snow"}[dgid];
+    R.weather = r0<0.5 ? null : r0<0.7 && bias ? bias : pick(["sun","rain","snow","storm"]); }
+  for (const p of R.party){ p.af = {}; p.shield = 0; }
   const t = new Array(W*H).fill(T_WALL), room = new Array(W*H).fill(-1);
   const rooms = [];
   const fl = R.floor;
@@ -154,6 +180,8 @@ function genFloor(){
     if (cand.length) R.mh = pick(cand).id;
   }
   if (D.autoMapStairs) map.stairsKnown = true;
+  R.floorReady = true;
+  for (const u of [...R.units]) onEnterAbility(u, true);
   updateSeen();
 }
 function connected(map){
@@ -194,6 +222,7 @@ function spawnEnemy(x,y,opts={}){
   if (D.fastEnemy && Math.random()<D.fastEnemy) u.stg.spd = 1;
   if (opts.sleep) u.status.sleep = 999;
   R.units.push(u);
+  if (R.floorReady && !opts.noAbil) onEnterAbility(u);
   return u;
 }
 
@@ -308,27 +337,74 @@ function moveTargets(u, mv, dir=u.dir){
 
 // ---------- ダメージ ----------
 function refStat(lv){ return Math.floor((2*80+31)*lv/100+5); }
+function moveType(u, mv){ const f = afx(u); return (f.skin && mv.type==="無") ? f.skin.to : mv.type; }
+const isContact = mv => mv.contact || (mv.cat==="物理" && (mv.range==="F"||mv.range==="W")) || mv.name==="通常攻撃";
 function calcDamage(u, t, mv, opts={}){
   const lvf = 2*u.lv/5 + 2;
+  const fu = afx(u), ft = afx(t);
+  const ign = !!fu.ignoreStages;
+  const mtype = moveType(u, mv);
   let A, Dv, pow = mv.pow;
   switch (mv.cat){
-    case "物理": A = effStat(u,"a"); Dv = effStat(t,"b"); break;
-    case "特殊": A = effStat(u,"c"); Dv = effStat(t,"d"); break;
+    case "物理": A = effStat(u,"a"); Dv = effStat(t,"b",ign); break;
+    case "特殊": A = effStat(u,"c"); Dv = effStat(t,"d",ign); break;
     case "虚空": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = refStat(t.lv) * (1 + 0.25*Math.max(0,t.stg.mot)) / (t.mul||1) * 1.0; pow = mv.pow*45; break;
     case "反質": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = Math.max(effStat(t,"b"),effStat(t,"d")); break;
     case "封印": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = effStat(t,"s"); break;
     default: A = effStat(u,"a"); Dv = effStat(t,"b");
   }
   if (mv.name==="通常攻撃"||mv.name==="わるあがき"){ A = Math.max(effStat(u,"a"),effStat(u,"c")*0.8); }
+  // --- 特性: 威力補正 ---
+  if (fu.skin && mv.type==="無") pow *= fu.skin.m;
+  if (fu.flatPow && mv.name!=="通常攻撃") pow += fu.flatPow;
+  if (fu.rhythm && !opts.noCrit && mv.name!=="通常攻撃") pow += 5 + rnd(3)*5;
   let dmg = (lvf*pow*A/Dv)/50 + 2;
-  const tm = typeMul(mv.type, CHARS[t.cid].types);
-  const stab = mv.type && CHARS[u.cid].types.includes(mv.type) ? 1.5 : 1;
+  const types = t.addType ? [...CHARS[t.cid].types, t.addType] : CHARS[t.cid].types;
+  let tm = typeMul(mtype, types);
+  if (tm===0 && fu.noImmune) tm = 0.7;
+  const stab = mtype && (CHARS[u.cid].types.includes(mtype) || u.addType===mtype) ? (fu.stab || 1.5) : 1;
   dmg *= tm * stab;
-  const crit = !opts.noCrit && Math.random() < (mv.eff.crit ? 0.25 : 0.0625);
-  if (crit) dmg *= 1.5;
+  let am = 1;
+  if (fu.typePow && fu.typePow[mtype]) am *= fu.typePow[mtype];
+  if (fu.catPow && fu.catPow[mv.cat]) am *= fu.catPow[mv.cat];
+  if (fu.superMul && tm>1) am *= fu.superMul;
+  if (fu.effPow && (mv.eff.st||mv.eff.tgt||mv.eff.flinch)) am *= fu.effPow;
+  if (fu.recoilPow && mv.eff.recoil) am *= fu.recoilPow;
+  if (fu.vsStatus && (t.status.psn||t.status.tox)) am *= fu.vsStatus.m;
+  if (fu.vsLowerLv && t.lv < u.lv) am *= fu.vsLowerLv;
+  if (fu.lowHp?.pow && u.hp <= u.maxhp*fu.lowHp.th && (!fu.lowHp.types || fu.lowHp.types.includes(mtype))) am *= fu.lowHp.pow;
+  if (fu.dealtMul) am *= fu.dealtMul;
+  if (fu.untilHit && (u.af.hitsTaken||0) < fu.untilHit.hits) am *= fu.untilHit.m;
+  if (fu.revenge && u.af.revenge) am *= fu.revenge;
+  if (u.af.boost3) am *= 3;
+  // 天気
+  const W = RUN?.weather;
+  if (W==="rain"){ if (mtype==="水") am *= 1.2; if (mtype==="炎") am *= 0.8; }
+  if (W==="sun"){ if (mtype==="炎") am *= 1.2; if (mtype==="水") am *= 0.8; }
+  if (W==="snow" && mtype==="氷") am *= 1.2;
+  if (W==="storm" && mtype==="電") am *= 1.2;
+  // 受け手の特性
+  if (!fu.pierce){
+    if (ft.resist && ft.resist.types.includes(mtype)) am *= ft.resist.m;
+    if (ft.takenMul) am *= ft.takenMul;
+    if (ft.fullHpHalf && t.hp>=t.maxhp) am *= 0.5;
+    if (ft.untilActHalf && !t.af.acted) am *= 0.5;
+    if (ft.physTaken && mv.cat==="物理") am *= ft.physTaken;
+    if (ft.specTaken && mv.cat==="特殊") am *= ft.specTaken;
+    if (ft.contactTaken && isContact(mv)) am *= ft.contactTaken;
+    if (ft.weakFire && mtype==="炎") am *= ft.weakFire;
+    if (ft.superTaken && tm>1) am *= ft.superTaken;
+  }
+  dmg *= am;
+  let crate = (mv.eff.crit ? 0.25 : 0.0625) * (fu.critMul||1) + (fu.konshin||0)/100;
+  if ((fu.firstKonshin && !u.af.firstHitDone) || u.af.konshinAll) crate = 1;
+  const crit = !opts.noCrit && Math.random() < crate;
+  if (crit) dmg *= (fu.konshin || fu.firstKonshin || u.af.konshinAll) ? 2 : 1.5;
   dmg *= opts.fixedRand ? 0.925 : 0.85 + Math.random()*0.15;
   if (u.side!=="enemy" && RUN.diff===1) dmg *= 1.1;
   if (u.side==="enemy" && t.side!=="enemy") dmg *= DIFFS[RUN.diff].dmgIn;
+  if (!fu.pierce && ft.immuneTypes && ft.immuneTypes.includes(mtype)) tm = 0;
+  if (fu.cantHit && types.includes(fu.cantHit)) tm = 0;
   return {dmg: tm===0 ? 0 : Math.max(1, Math.floor(dmg)), tm, crit};
 }
 function estDamage(u, t, mv){ return calcDamage(u,t,mv,{noCrit:true,fixedRand:true}); }
@@ -336,8 +412,14 @@ function estDamage(u, t, mv){ return calcDamage(u,t,mv,{noCrit:true,fixedRand:tr
 // ---------- 行動実行 ----------
 function log(msg, cls){ UIH.log(msg, cls); }
 function fx(x,y,text,color){ UIH.onEvent({type:"pop",x,y,text,color}); }
-function setStage(t, k, d){
-  const before = t.stg[k]; t.stg[k] = clamp(before+d, -4, k==="mot"?4:6);
+function setStage(t, k, d, byFoe){
+  const f = afx(t);
+  if (d<0 && byFoe && f.noDrop && f.noDrop.includes(k)){ abilLog(t, `${STAT_NAME[k]}は下がらない！`); return; }
+  if (f.stageBoost) d = d>0 ? d+ (d>=1 && chance(30) ? 1 : 0) : d;
+  const cap = f.stageCap || (k==="mot"?4:6);
+  const before = t.stg[k]; t.stg[k] = clamp(before+d, -cap, cap);
+  if (d<0 && byFoe && f.defiant && t.stg[k]!==before){ abilLog(t, "負けん気でこうげきが上がった！"); t.stg.a = clamp(t.stg.a+f.defiant,-6,6); }
+  if (d>0 && t.stg[k]!==before && RUN) for (const o of RUN.units){ if (o!==t && o.hp>0 && isFoe(o,t) && afx(o).copyBuff && inSight(o,t.x,t.y) && o.stg[k]!==undefined){ o.stg[k] = clamp(o.stg[k]+d,-6,6); abilLog(o, `${STAT_NAME[k]}を真似して上げた！`); } }
   if (t.stg[k]===before){ log(`${unitName(t)}の${STAT_NAME[k]}はもう変わらない！`); return; }
   log(`${unitName(t)}の${STAT_NAME[k]}が${Math.abs(d)>1?"ぐーんと":""}${d>0?"上がった":"下がった"}！`, d>0?"buff":"debuff");
 }
@@ -345,6 +427,9 @@ function inflict(t, st){
   if (t.hp<=0) return;
   if (st==="flinch"){ t.status.flinch = 1; return; }
   if (t.status[st]) return;
+  const fi = afx(t);
+  if (fi.immuneStatus && fi.immuneStatus.includes(st)){ abilLog(t, `${STATUS_NAME[st]||st}にならない！`); return; }
+  if (fi.weatherCond?.cure && RUN?.weather===fi.weatherCond.w && STATUS_NAME[st]) return;
   const types = CHARS[t.cid].types;
   if ((st==="psn"||st==="tox") && types.some(x=>x==="毒"||x==="鋼")) return;
   if (st==="burn" && types.includes("炎")) return;
@@ -354,7 +439,14 @@ function inflict(t, st){
   t.status[st] = dur; if (st==="tox") t.toxN = 1;
   log(`${unitName(t)}は${STATUS_NAME[st]||st}状態になった！`, "debuff");
 }
+function abilLog(u, msg){ if (!u.abil) return; const a = abilOf(u.cid, u.abil.slot); if (!RUN || (u.side==="enemy" && !visibleToParty(u.x,u.y))) return; log(`[${a.name}] ${unitName(u)}: ${msg}`, "abil"); UIH.onEvent({type:"abil", u, name:a.name}); }
 function hpChange(t, d, src){
+  if (d<0 && t.shield>0){ const used = Math.min(t.shield, -d); t.shield -= used; d += used; fx(t.x, t.y, "🛡"+used, "#9df"); if (t.shield<=0) log(`${unitName(t)}のシールドが割れた！`,"dim"); if (d===0) return; }
+  if (d<0 && t.hp + d <= 0 && t.hp>0){
+    const f = afx(t);
+    if (f.sturdy && t.hp>=t.maxhp){ d = -(t.hp-1); abilLog(t, "こらえた！"); }
+    else if (f.endure && !t.af.endured){ t.af.endured = true; d = -(t.hp-1); abilLog(t, "HP1で踏みとどまった！"); }
+  }
   t.hp = clamp(t.hp + d, 0, t.maxhp);
   fx(t.x, t.y, (d>0?"+":"")+d, d>0?"#6f6":"#fff");
   if (t.hp<=0) onFaint(t, src);
@@ -365,35 +457,68 @@ function useMove(u, mv, slot){
   u.lastMove = mv.name;
   log(`${unitName(u)}の${mv.name}！`, u.side==="enemy"?"enemy":"ally");
   UIH.onEvent({type:"move", u, mv, tiles:moveTiles(u,mv)});
+  u.af.acted = true;
   const targets = moveTargets(u, mv);
   if (!targets.length){ log("しかし、だれにも当たらなかった。","dim"); return; }
+  u.af.missedAll = true;
   for (const t of targets) applyMoveTo(u, t, mv);
+  const fu = afx(u);
+  if (mv.cat!=="変化"){
+    if (u.af.missedAll && fu.missAgain && !u.af.againUsed){ u.af.againUsed = true; u.af.extraAct = 1; abilLog(u, "もう一度行動できる！"); }
+    if (u.af.missedAll && fu.onMiss) for (const [k,v] of Object.entries(fu.onMiss)) setStage(u,k,v);
+    u.af.revenge = false; u.af.boost3 = false; u.af.firstHitDone = true;
+    if (fu.afterCat && fu.afterCat.cat===mv.cat) for (const [k,v] of Object.entries(fu.afterCat.self)) setStage(u,k,v);
+    if (fu.healOnAtkType && fu.healOnAtkType.types.includes(moveType(u,mv))) hpChange(u, Math.floor(u.maxhp*fu.healOnAtkType.r));
+  }
   if (mv.eff.self && u.hp>0) for (const [k,v] of Object.entries(mv.eff.self)){
     if (k==="conf") inflict(u,"conf"); else if (!mv.eff.sp || chance(mv.eff.sp)) setStage(u,k,v);
   }
 }
 function applyMoveTo(u, t, mv){
   if (t.hp<=0) return;
+  let lastTm = 1;
   const e = mv.eff;
   if (mv.cat==="変化"){
-    if (t!==u && isFoe(u,t) && mv.acc && !chance(mv.acc*accMul(u.stg.acc)/accMul(t.stg.eva))){ log(`${unitName(t)}には当たらなかった！`,"dim"); return; }
+    if (t!==u && isFoe(u,t) && mv.acc && !afx(u).prankster && !chance(mv.acc*accMul(u.stg.acc)/accMul(t.stg.eva))){ log(`${unitName(t)}には当たらなかった！`,"dim"); return; }
     if (e.heal){ hpChange(t, Math.max(1,Math.floor(t.maxhp*e.heal))); log(`${unitName(t)}は回復した！`,"buff"); }
     if (e.cure){ t.status = {}; log(`${unitName(t)}の状態異常が治った！`,"buff"); }
     if (e.st && chance(e.st[1])) inflict(t, e.st[0]);
-    if (e.tgt && t!==u) for (const [k,v] of Object.entries(e.tgt)) setStage(t,k,v);
+    if (e.tgt && t!==u) for (const [k,v] of Object.entries(e.tgt)) setStage(t,k,v,isFoe(u,t));
     if (e.reset){ for (const k in t.stg) if (t.stg[k]>0) t.stg[k]=0; log(`${unitName(t)}の能力上昇が元に戻った！`); }
     return;
   }
-  const accOk = e.sure || !mv.acc || chance(mv.acc*accMul(u.stg.acc)/accMul(e.sure?0:t.stg.eva));
-  if (!accOk){ log(`${unitName(t)}には当たらなかった！`,"dim"); fx(t.x,t.y,"MISS","#aaa"); return; }
-  if (e.ohko && chance(mv.cat==="封印"?12:30) && t.lv <= u.lv+3){ log(`一撃必殺！`,"crit"); hpChange(t,-t.hp,u); return; }
+  const fu = afx(u);
+  // 身代わり(隣の味方が守護神)
+  if (isFoe(u,t)) for (const g of RUN.units){ const fg = afx(g); if (g!==t && g.hp>0 && fg.guardian && !isFoe(g,t) && Math.max(Math.abs(g.x-t.x),Math.abs(g.y-t.y))<=1 && (!fg.guardian.once || !g.af.guarded) && (mv.pow>50 || !fg.guardian.once)){ g.af.guarded = true; abilLog(g, `${unitName(t)}をかばった！`); t = g; break; } }
+  let ft = afx(t);
+  const mtype = moveType(u, mv);
+  if (!fu.pierce && ft.absorb && ft.absorb.types.includes(mtype)){
+    abilLog(t, `${mtype}タイプの技を吸収した！`);
+    if (ft.absorb.heal) hpChange(t, Math.max(1, Math.floor(t.maxhp*ft.absorb.heal)));
+    if (ft.absorb.stat) for (const [k,v] of Object.entries(ft.absorb.stat)) setStage(t,k,v);
+    if (ft.absorb.power) t.af.boost3 = true;
+    return;
+  }
+  if (t.af.feathers>0 && isFoe(u,t)){ t.af.feathers--; abilLog(t, "羽で攻撃を防いだ！"); return; }
+  const evaBonus = (ft.evaFlat||0) + (ft.weatherCond?.eva && RUN.weather===ft.weatherCond.w ? 15 : 0);
+  const accBase = (fu.sure ? 0 : mv.acc) * (fu.accMul||1);
+  const accOk = e.sure || fu.sure || !mv.acc || (chance(accBase*accMul(u.stg.acc)/accMul(e.sure?0:t.stg.eva)) && !chance(evaBonus));
+  if (!accOk){ log(`${unitName(t)}には当たらなかった！`,"dim"); fx(t.x,t.y,"MISS","#aaa"); if (ft.onMiss) for (const [k,v] of Object.entries(ft.onMiss)) setStage(t,k,v); return; }
+  u.af.missedAll = false;
+  if (!fu.pierce && ft.contactReflect && isContact(mv)){
+    const {dmg} = calcDamage(u, t, mv);
+    abilLog(t, "攻撃を跳ね返した！"); hpChange(u, -dmg, t);
+    if (ft.contactReflect>=0.5) hpChange(t, Math.floor(dmg*ft.contactReflect));
+    return;
+  }
+  if (e.ohko && chance(mv.cat==="封印"?12:30) && t.lv <= u.lv+3 && !(ft.sturdy && t.hp>=t.maxhp)){ log(`一撃必殺！`,"crit"); hpChange(t,-t.hp,u); return; }
   const hits = e.multi ? e.multi[0] + rnd(e.multi[1]-e.multi[0]+1) : 1;
-  let total = 0, lastTm = 1;
+  let total = 0;
   for (let h=0; h<hits && t.hp>0; h++){
     const {dmg, tm, crit} = calcDamage(u, t, mv);
     lastTm = tm;
     if (tm===0){ log(`${unitName(t)}には効果がないようだ…`,"dim"); return; }
-    if (crit) log("急所に当たった！","crit");
+    if (crit){ log("急所に当たった！","crit"); UIH.onEvent({type:"crit"}); }
     total += dmg;
     if (hits===1) log(`${unitName(t)}に${dmg}のダメージ！`, u.side==="enemy"?"hurt":"");
     else if (h===hits-1 || dmg>=t.hp) log(`${hits>1?(h+1)+"回当たった！ ":""}${unitName(t)}に合計${total}のダメージ！`, u.side==="enemy"?"hurt":"");
@@ -403,10 +528,31 @@ function applyMoveTo(u, t, mv){
     if (t.status.sleep >= 900) delete t.status.sleep; // モンスターハウスの眠りは起きる
     if (t.status.frz && mv.type==="炎") { delete t.status.frz; log(`${unitName(t)}の氷がとけた！`); }
   }
+  // --- 特性: 攻撃後 ---
+  if (total>0){
+    t.af.hitsTaken = (t.af.hitsTaken||0)+1; t.af.revenge = true;
+    if (fu.miasma && t.hp>0){ const m = Math.max(1, Math.floor(total*fu.miasma)); log(`瘴気が${unitName(t)}をむしばむ！(${m})`, "abil"); hpChange(t, -m, u); }
+    if (fu.drain && u.hp>0) hpChange(u, Math.max(1, Math.floor(total*fu.drain)));
+    if (fu.healOnAtk && u.hp>0) hpChange(u, Math.max(1, Math.floor(u.maxhp*fu.healOnAtk)));
+    if (fu.stackAtk){ u.af.stack = u.af.stack||{}; for (const k of ["a","c"]) if (fu.stackAtk[k]>1) u.af.stack[k] = Math.min(2.5, (u.af.stack[k]||1)*fu.stackAtk[k]); }
+    if (fu.atkSpeed && chance(15)) setStage(u,"spd",1);
+    if (fu.atkStatus && t.hp>0 && chance(fu.atkStatus.p)) inflict(t, fu.atkStatus.st);
+    if (fu.atkWarp && t.hp>0 && chance(fu.atkWarp)){ abilLog(u, `${unitName(t)}を吹き飛ばした！`); warpUnit(t); }
+    if (fu.ppDrain && t.lastMove){ const sl = t.moves.find(m=>m.name===t.lastMove); if (sl && sl.pp>0) sl.pp--; }
+    if (fu.extraHits && t.hp>0) for (const ty of fu.extraHits){ if (t.hp<=0) break; const r = calcDamage(u, t, {name:ty+"の追撃", type:ty, cat:"特殊", pow:10, eff:{}}); if (r.dmg) hpChange(t, -r.dmg, u); }
+    if (fu.roomFixed && !u.af.trainUsedTurn){ u.af.trainUsedTurn = RUN.turn+1; const n = Math.max(2, Math.floor(fu.roomFixed*u.lv/120)); abilLog(u, "車両が走り抜けた！"); for (const o of moveTargets(u,{range:"R"})) if (o.hp>0 && isFoe(u,o)) hpChange(o, -n, u); }
+    if (ft.onHit && t.hp>0) for (const [k,v] of Object.entries(ft.onHit)) setStage(t,k,v);
+    if (ft.onResisted && lastTm<1 && t.hp>0) for (const [k,v] of Object.entries(ft.onResisted)) setStage(t,k,v);
+    if (ft.contactStatus && isContact(mv) && u.hp>0 && chance(ft.contactStatus.p)){ abilLog(t, "触れた相手に影響を与えた！"); inflict(u, ft.contactStatus.st); }
+    if (t.hp<=0 && fu.onKill) for (const [k,v] of Object.entries(fu.onKill)) setStage(u,k,v);
+    if (fu.atkWarpSelf && chance(fu.atkWarpSelf) && u.hp>0){ abilLog(u, "影に潜った！"); warpUnit(u); }
+    // 仲間の追撃
+    if (t.hp>0) for (const o of RUN.units){ if (o!==u && o.hp>0 && !isFoe(o,u) && afx(o).followUp && Math.max(Math.abs(o.x-t.x),Math.abs(o.y-t.y))===1){ abilLog(o, "追撃！"); const r = calcDamage(o, t, BASIC_ATTACK); hpChange(t, -r.dmg, o); break; } }
+  }
   if (t.hp>0){
-    if (e.st && chance(e.st[1])) inflict(t, e.st[0]);
+    if (e.st && chance(Math.min(100, e.st[1]*(fu.paraBoost && e.st[0]==="para" ? 2 : 1)))) inflict(t, e.st[0]);
     if (e.flinch && chance(e.flinch)) inflict(t, "flinch");
-    if (e.tgt && chance(e.tp??100)) for (const [k,v] of Object.entries(e.tgt)) setStage(t,k,v);
+    if (e.tgt && chance(e.tp??100)) for (const [k,v] of Object.entries(e.tgt)) setStage(t,k,v,true);
     if (e.reset){ for (const k in t.stg) if (t.stg[k]>0) t.stg[k]=0; }
   }
   if (e.drain && u.hp>0){ const h = Math.max(1,Math.floor(total*e.drain)); hpChange(u,h); log(`${unitName(u)}はHPを吸い取った！`); }
@@ -414,6 +560,7 @@ function applyMoveTo(u, t, mv){
 }
 function onFaint(t, src){
   const R = RUN;
+  if (t.temp){ log(`${unitName(t)}は帰っていった…`,"dim"); R.units = R.units.filter(p=>p!==t); if (t.side==="enemy") R.stats.kills++; return; }
   if (t.side!=="enemy"){
     // ふっかつのタネ(バッグ)
     const i = R.bag.findIndex(b=>b.id==="revive");
@@ -429,7 +576,7 @@ function onFaint(t, src){
   // 経験値(パーティ全員)
   const base = CHARS[t.cid].st.reduce((a,b)=>a+b,0)/8;
   const exp = Math.max(1, Math.floor(base * t.lv / 4 * DIFFS[R.diff].expMul));
-  for (const p of R.party) gainExp(p, exp);
+  for (const p of R.party) gainExp(p, Math.floor(exp * (afx(p).expMul||1)));
   // スカウト
   if (src && src.side!=="enemy" && !R.over) tryRecruit(t);
 }
@@ -439,7 +586,8 @@ function gainExp(p, exp){
     const old = calcStats(p.cid, p.lv); p.lv++;
     const nw = calcStats(p.cid, p.lv);
     for (const k of ["a","b","c","d","s"]) p[k] += nw[k]-old[k];
-    p.maxhp += nw.maxhp-old.maxhp; p.hp += nw.maxhp-old.maxhp;
+    const hpm = afx(p).statMul?.hp || 1, dh = Math.round((nw.maxhp-old.maxhp)*hpm);
+    p.maxhp += dh; p.hp += dh;
     log(`${unitName(p)}はレベル${p.lv}に上がった！`,"lvup");
     fx(p.x,p.y,"LvUP!","#ff0");
     for (const l of learnset(p.cid)) if (l.lv===p.lv || (l.lv<=p.lv && l.lv>p.lv-1)){
@@ -466,7 +614,71 @@ function acceptRecruit(cid, lv){
     const p = freeNear(R.party[0].x, R.party[0].y); if (p){ u.x=p[0]; u.y=p[1]; }
     R.party.push(u); R.units.push(u);
     log(`${CHARS[cid].name}が仲間になった！`,"good");
+    onEnterAbility(u);
   } else log(`${CHARS[cid].name}が仲間になった！(パーティが満員なので拠点で待っている)`,"good");
+}
+
+// ---------- 特性: 登場時・毎ターン ----------
+function roomFoesOf(u){ return RUN.units.filter(o => o.hp>0 && isFoe(u,o) && (inSight(u,o.x,o.y) || Math.max(Math.abs(o.x-u.x),Math.abs(o.y-u.y))<=3)); }
+function alliesOf(u){ return RUN.units.filter(o => o.hp>0 && !isFoe(u,o)); }
+function onEnterAbility(u, floorStart){
+  const f = afx(u); if (f===NOFX) return;
+  const e = f.onEnter;
+  u.af.enterTurn = RUN.turn;
+  if (f.weatherCtrl){ const t = CHARS[u.cid].types; const w = t.includes("水")?"rain":t.includes("炎")?"sun":t.includes("氷")?"snow":t.includes("電")?"storm":null; if (w && RUN.weather!==w){ RUN.weather = w; abilLog(u, `天気を${WEATHER_NAME[w]}にした！`); } }
+  if (f.feather) u.af.feathers = 1;
+  if (f.summon && f.summon.th>1) doSummon(u);
+  if (!e) return;
+  abilLog(u, "特性が発動した！");
+  if (e.self) for (const [k,v] of Object.entries(e.self)) setStage(u,k,v);
+  if (e.allies) for (const a of alliesOf(u)) for (const [k,v] of Object.entries(e.allies)) setStage(a,k,v);
+  if (e.foes) for (const o of roomFoesOf(u)) for (const [k,v] of Object.entries(e.foes)) setStage(o,k,v,true);
+  if (e.shield){ u.shield = Math.max(u.shield||0, Math.floor(u.maxhp*e.shield.h/250)); u.af.shieldUntil = e.shield.turns ? RUN.turn + e.shield.turns : 0; log(`${unitName(u)}はシールドを張った！`,"buff"); }
+  if (e.weather){ RUN.weather = e.weather; log(`天気が${WEATHER_NAME[e.weather]}になった！`,"abil"); }
+  if (e.foeStatus) for (const o of roomFoesOf(u)) inflict(o, e.foeStatus);
+  if (e.foeStatus1){ const fs = roomFoesOf(u); if (fs.length && (e.foeStatus1!=="frz" || chance(40))) inflict(pick(fs), e.foeStatus1); }
+  if (e.foeDmg) for (const o of roomFoesOf(u)) hpChange(o, -Math.max(1, Math.floor(o.maxhp*e.foeDmg)), u);
+  if (e.selfStatus) inflict(u, e.selfStatus);
+}
+function doSummon(u){
+  const f = afx(u), sm = f.summon; if (!sm || u.af.summoned) return;
+  u.af.summoned = true;
+  let pool = CHAR_DATA.filter(c => c.id!==u.cid && ((sm.group && c.group===sm.group) || (sm.faction && c.faction===sm.faction)));
+  if (!pool.length) pool = CHAR_DATA.filter(c => c.types.some(t => CHARS[u.cid].types.includes(t)));
+  const c = pick(pool); const p = freeNear(u.x,u.y); if (!p || !c) return;
+  const lv = Math.max(1, Math.ceil(u.lv*sm.lv));
+  const s = makeUnit(c.id, lv, u.side==="enemy"?"enemy":"party", u.mul||1, null);
+  s.x = p[0]; s.y = p[1]; s.temp = true; s.dir = u.dir;
+  RUN.units.push(s);
+  abilLog(u, `${c.name}を呼び出した！`);
+  UIH.onEvent({type:"summon", u:s});
+}
+function abilityTurn(u){
+  const f = afx(u); if (f===NOFX || u.hp<=0) return;
+  const R = RUN, since = R.turn - (u.af.enterTurn||0);
+  if (f.regen && u.hp<u.maxhp && R.turn%3===0) hpChange(u, Math.max(1, Math.floor(u.maxhp*f.regen/2)));
+  const wc = f.weatherCond;
+  if (wc && R.weather===wc.w){ if (wc.regen && u.hp<u.maxhp && R.turn%4===0) hpChange(u, Math.max(1, Math.floor(u.maxhp*wc.regen))); if (wc.cure) for (const k in u.status) if (STATUS_NAME[k] && k!=="flinch") delete u.status[k]; }
+  const foesNear = roomFoesOf(u).length > 0;
+  if (f.everyTurn && foesNear && since>0 && since % f.everyTurn.every === 0){
+    const e = f.everyTurn;
+    if (e.self && (!e.chance || chance(e.chance))) for (const [k,v] of Object.entries(e.self)) setStage(u,k,v);
+    if (e.self2 && chance(e.chance2)) for (const [k,v] of Object.entries(e.self2)) setStage(u,k,v);
+    if (e.foes) for (const o of roomFoesOf(u)) for (const [k,v] of Object.entries(e.foes)) setStage(o,k,v,true);
+    if (e.foeDmg){ abilLog(u, "攻撃した！"); for (const o of roomFoesOf(u)) hpChange(o, -Math.max(1, Math.floor(o.maxhp*e.foeDmg)), u); }
+    if (e.heal) hpChange(u, Math.max(1, Math.floor(u.maxhp*e.heal)));
+  }
+  if (f.delayed && !u.af.delayedDone && since >= f.delayed.turn*4){ u.af.delayedDone = true; abilLog(u, "力が高まった！"); if (f.delayed.self) for (const [k,v] of Object.entries(f.delayed.self)) setStage(u,k,v); if (f.delayed.konshinAll) u.af.konshinAll = true; }
+  if (f.cureAllies && chance(f.cureAllies)) for (const a of alliesOf(u)) if (Object.keys(a.status).some(k=>STATUS_NAME[k])){ for (const k in a.status) if (STATUS_NAME[k]) delete a.status[k]; abilLog(u, `${unitName(a)}の状態異常を治した！`); break; }
+  if (f.lowHp?.stage && !u.af.lowDone && u.hp <= u.maxhp*f.lowHp.th){ u.af.lowDone = true; abilLog(u, "ピンチで力が湧いた！"); for (const [k,v] of Object.entries(f.lowHp.stage)) setStage(u,k,v); }
+  if (f.summon && f.summon.th<=1 && u.hp <= u.maxhp*f.summon.th) doSummon(u);
+  if (u.af.shieldUntil && R.turn >= u.af.shieldUntil && u.shield>0){ u.shield = 0; u.af.shieldUntil = 0; log(`${unitName(u)}のシールドが消えた。`,"dim"); }
+  if (f.feather && R.turn%8===0 && (u.af.feathers||0) < 2) u.af.feathers = (u.af.feathers||0)+1;
+  if (u.side!=="enemy"){
+    if (f.pickup && R.turn%30===0 && chance(35) && R.bag.length < DIFFS[R.diff].bag){ const it = randomItem(); if (it.id!=="gold"){ R.bag.push(it.n?{id:it.id,n:it.n}:{id:it.id}); abilLog(u, `${itemName(it.id)}を拾ってきた！`); } }
+    if (f.autoBerry && u.hp <= u.maxhp*0.5){ const i = R.bag.findIndex(b=>b.id==="orange"||b.id==="sitrus"); if (i>=0){ const id = R.bag[i].id; R.bag.splice(i,1); abilLog(u, `${ITEMS[id].name}を食べた！`); hpChange(u, id==="sitrus"?u.maxhp:Math.floor(u.maxhp*0.4)); } }
+    if (f.regenMul && u.hp<u.maxhp && R.turn%5===0) hpChange(u, Math.max(1, Math.floor(u.maxhp/40)));
+  }
 }
 
 // ---------- 状態異常による行動判定 ----------
@@ -546,6 +758,9 @@ function aiAttack(u, foe){
     if (mv.cat==="変化"){
       if (mv.range==="S" && mv.eff.self && Object.entries(mv.eff.self).every(([k])=>u.stg[k]>=2)) continue;
       if (mv.eff.heal && u.hp > u.maxhp*0.5) continue;
+      if (mv.eff.st && (mv.range==="F"||mv.range==="F2"||mv.range==="W") && STATUS_NAME[mv.eff.st[0]] && Object.keys(foe.status).some(k=>STATUS_NAME[k]&&k!=="flinch")) continue;
+      if (mv.eff.tgt && Object.entries(mv.eff.tgt).every(([k,v])=>foe.stg[k]<=-3)) continue;
+      if (u.lastMove===mv.name && chance(60)) continue;
       for (let d=0; d<8; d++){ if (moveTargets(u,mv,d).some(t=>t!==u && isFoe(u,t)) || mv.range==="S"||mv.range==="T"){ opts.push({slot,mv,d,score:mv.range==="S"?25:30}); break; } }
       continue;
     }
@@ -570,6 +785,7 @@ function aiAttack(u, foe){
   stepToward(u, foe.x, foe.y);
 }
 function basicAttack(u){
+  u.af.acted = true;
   const [dx,dy] = DIRS[u.dir];
   const t = unitAt(u.x+dx, u.y+dy);
   const allOut = u.moves.length && u.moves.every(m=>m.pp<=0);
@@ -577,10 +793,9 @@ function basicAttack(u){
   UIH.onEvent({type:"move", u, mv, tiles:[[u.x+dx,u.y+dy]]});
   if (!t || !isFoe(u,t) || !canStep(u,dx,dy) && tileAt(u.x+dx,u.y+dy)===T_WALL){ if (u.side!=="enemy") log(`${unitName(u)}は攻撃した。`,"dim"); return; }
   if (dx&&dy&&(tileAt(u.x+dx,u.y)===T_WALL||tileAt(u.x,u.y+dy)===T_WALL)){ log("壁の角が邪魔で攻撃できない！","dim"); return; }
-  if (!chance(mv.acc*accMul(u.stg.acc)/accMul(t.stg.eva))){ log(`${unitName(u)}の攻撃は外れた！`,"dim"); fx(t.x,t.y,"MISS","#aaa"); return; }
-  const {dmg} = calcDamage(u,t,mv);
-  log(`${unitName(u)}の攻撃！ ${unitName(t)}に${dmg}のダメージ！`, u.side==="enemy"?"hurt":"");
-  hpChange(t,-dmg,u);
+  log(`${unitName(u)}の攻撃！`, u.side==="enemy"?"enemy":"ally");
+  applyMoveTo(u, t, mv);
+  u.af.revenge = false; u.af.firstHitDone = true;
 }
 
 // ---------- ターン進行 ----------
@@ -598,11 +813,12 @@ function endTurn(){
       if (u.hp<=0 || R.over) break;
       if (blockedByStatus(u)) break;
       aiAct(u);
+      if (u.af.extraAct && u.hp>0 && !R.over){ u.af.extraAct = 0; aiAct(u); }
     }
   }
   if (R.over) return;
   // 毎ターン処理
-  for (const u of [...R.units]){ if (u.hp>0) endOfTurnStatus(u); if (R.over) return; }
+  for (const u of [...R.units]){ if (u.hp>0) endOfTurnStatus(u); if (u.hp>0) abilityTurn(u); if (R.over) return; }
   // 満腹度・自然回復
   R.belly = Math.max(0, R.belly - D.hunger);
   if (R.belly<=0){ hpChange(L,-1); if (R.floorTurn%10===0) log("おなかがへって倒れそうだ…！","hurt"); }
@@ -640,6 +856,7 @@ function checkMonsterHouse(){
 function playerDone(){
   const R = RUN;
   if (R.over) return;
+  if (R.party[0].af.extraAct){ R.party[0].af.extraAct = 0; UIH.onEvent({type:"turn"}); return; }
   R.leaderActs--;
   if (R.leaderActs <= 0) endTurn();
   // プレイヤーが行動不能なら自動でターンを進める

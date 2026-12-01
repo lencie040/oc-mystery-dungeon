@@ -203,7 +203,13 @@ function buildLearnset(ch){
   if (ch.ex[2]) add(ensureMove(ch.ex[2],ch).name);
   add(choose(pick(t1,95,999).filter(o=>o.m.cat!=="変化")));
   while (list.length < 4) add(choose(pick("無",1,999)));
-  return list.slice(0, LEARN_LEVELS.length).map((n,i)=>({lv:LEARN_LEVELS[i], name:n}));
+  let res = list.slice(0, LEARN_LEVELS.length).map((n,i)=>({lv:LEARN_LEVELS[i], name:n}));
+  // 特性で使えるようになる専用技はLv12で習得
+  for (const n of (typeof abilityMoves==="function" ? abilityMoves(ch.id) : [])){
+    if (res.some(l=>l.name===n)) continue;
+    ensureMove(n, ch); res.push({lv:12, name:n, abil:true});
+  }
+  return res.sort((a,b)=>a.lv-b.lv);
 }
 function hashStr(s){ let h=2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h>>>0; }
 function seededRand(seed){ let s = seed||1; return () => { s ^= s<<13; s ^= s>>>17; s ^= s<<5; return ((s>>>0)%100000)/100000; }; }

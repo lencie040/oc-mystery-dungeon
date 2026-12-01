@@ -31,7 +31,7 @@
 <section id="game" class="screen" hidden>
   <div id="hud-top"></div>
   <div id="main">
-    <div id="map-wrap"><canvas id="cv"></canvas><div id="mlog"></div><div id="zoom"><button id="z-in" title="ズームイン">＋</button><button id="z-out" title="ズームアウト">－</button></div><div id="banner"></div></div>
+    <div id="map-wrap"><canvas id="cv"></canvas><div id="mlog"></div><div id="fade"></div><div id="zoom"><button id="z-in" title="ズームイン">＋</button><button id="z-out" title="ズームアウト">－</button></div><div id="banner"></div></div>
     <aside id="side">
       <div id="party"></div>
       <canvas id="minimap" width="208" height="136" title="クリック/Tabで拡大"></canvas>
@@ -47,7 +47,7 @@
     </div>
     <div id="actions">
       <button id="btn-atk">攻撃<small>F</small></button><button id="btn-moves">技<small>M</small></button><button id="btn-items">道具<small>I</small></button><button id="btn-foot">足元<small>G</small></button>
-      <button id="btn-party">仲間<small>P</small></button><button id="btn-stairs">階段へ<small>T</small></button><button id="btn-dash">ダッシュ<small>Shift</small></button><button id="btn-turn">向き<small>R</small></button><button id="btn-menu">メニュー<small>Esc</small></button>
+      <button id="btn-party">仲間<small>P</small></button><button id="btn-stairs">階段へ<small>T</small></button><button id="btn-dash">ダッシュ<small>Shift</small></button><button id="btn-turn">向き<small>R</small></button><button id="btn-face">敵を向く<small>Y</small></button><button id="btn-menu">メニュー<small>Esc</small></button>
     </div>
   </div>
 </section>
@@ -60,9 +60,11 @@
   <p>リーダーを操作して階段(▼)を目指し、最上階の階段を下りればクリア。1回行動するごとに敵も1回動くターン制です。毎回Lv1から始まるので、道具・技・位置取りの判断がすべて。</p>
   <h4>キーボード</h4>
   <table class="keys">
-  <tr><th>移動</th><td>矢印キー(2つ同時押しで斜め) / テンキー / Q W E A D Z X C</td></tr>
+  <tr><th>移動</th><td>矢印キー(2つ同時押しで斜め) / テンキー / Q W E A D Z X C。押しっぱなしで歩き続け、新しい敵が見えると自動で止まる</td></tr>
   <tr><th>ダッシュ</th><td>Shift + 移動(敵・道具・分かれ道で自動停止)</td></tr>
-  <tr><th>向きだけ変える</th><td>R を押しながら移動キー</td></tr>
+  <tr><th>向きだけ変える</th><td>R を押しながら移動キー / 右クリック / Y で一番近い敵の方を向く</td></tr>
+  <tr><th>マウス</th><td>クリックでそのマスまで歩く / キャラをクリックで詳細 / 自分をクリックで足元 / ホイールでズーム</td></tr>
+  <tr><th>ゲームパッド</th><td>十字キー/スティック 移動、A 攻撃・決定、B 戻る、X 技、Y 道具、LB 向き、RB ダッシュ、LT 足踏み、RT 階段へ、Start メニュー</td></tr>
   <tr><th>通常攻撃</th><td>F / Space / Enter(PPを使わない)</td></tr>
   <tr><th>技</th><td>1〜4で即使用 / M で技メニュー(向きを変えながら範囲・相性・予想ダメージを確認)</td></tr>
   <tr><th>足踏み</th><td>S / テンキー5 / .(1ターン待つ)</td></tr>
@@ -74,6 +76,8 @@
   <li>ステータス・ダメージ計算はポケモン不思議のダンジョンがベース。タイプ相性は独自の29タイプ表を使い、ポケダン式に「ばつぐん×1.4／いまひとつ×0.7」に圧縮しています。</li>
   <li><b>虚空技</b>は相手の防御を無視し、自分のAとCの高い方で攻撃します。<b>反質技</b>は双方の高い方の能力で、<b>封印技</b>は相手のすばやさで防御し、たまに一撃必殺になります。</li>
   <li>技の範囲: 正面 / 2マス先まで / 直線 / 直線貫通 / 正面3方向 / 周囲8マス / 部屋全体 / 自分 / 味方全体。</li>
+  <li><b>特性</b>: シートの通常特性1・2・夢特性をダンジョン向けに再現。拠点の「仲間」で切り替え可能。夢特性はLv4以上の難易度でクリアすると解放。「登場時」の効果は各フロア開始時に発動します。対戦専用の特性はそれっぽい効果に置き換えています。</li>
+  <li><b>天気</b>: フロアごとに晴れ・雨・雪・雷雨がランダムで発生し、技の威力や特性に影響します(雨: 水1.2倍・炎0.8倍、晴れ: 逆、雪: 氷1.2倍、雷雨: 電1.2倍)。</li>
   <li>倒した敵がたまに仲間になりたがります。水タイプ・飛タイプは水の上を歩けます。</li>
   <li>満腹度が0になるとHPが減っていきます。各階には制限ターンがあり(Lv2以上)、超えると風で吹き飛ばされます。</li>
   <li>Lv4以上では種と玉が未識別。使うか投げると正体が分かります。</li>
@@ -86,6 +90,7 @@
 <script src="js/data.js"></script>
 <script src="js/moves.js"></script>
 <script src="js/rules.js"></script>
+<script src="js/abilities.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/save.js"></script>
 <script src="js/audio.js"></script>
