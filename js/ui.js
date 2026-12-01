@@ -15,12 +15,19 @@ function avatarHTML(cid, size=40){
   return `<span class="av" style="width:${size}px;height:${size}px;border-color:${col};background:${col}"><b style="font-size:${size*0.5}px;color:${textOn(col)}">${esc(c.kanji)}</b></span>`;
 }
 function textOn(hex){ if (!hex || hex[0]!=="#") return "#000"; const n = parseInt(hex.slice(1),16); return ((n>>16)*0.3+((n>>8)&255)*0.59+(n&255)*0.11) > 150 ? "#222" : "#fff"; }
-function show(id){ document.querySelectorAll(".screen").forEach(s=>s.hidden = s.id!==id); }
+function show(id){ document.querySelectorAll(".screen").forEach(s=>s.hidden = s.id!==id); document.body.dataset.screen = id; }
 function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("on"), 2200); }
 
+const use3D = () => SAVE?.settings?.view !== "2d" && R3D.init();
+function bgShow(){
+  const host = $("#bg3d");
+  if (!R3D.init()) { host.classList.add("flat"); return; }
+  const pool = (SAVE ? SAVE.roster : []).concat(CHAR_DATA.filter(c=>c.img).map(c=>c.id).sort(()=>Math.random()-0.5)).filter((v,i,a)=>a.indexOf(v)===i);
+  R3D.showcase(host, pool.slice(0,7)); R3D.resize();
+}
 // ================= タイトル =================
 function titleScreen(){
-  show("title");
+  show("title"); bgShow(); SND.startBgm("title");
   const has = !!loadSave(), run = loadRun();
   $("#title-buttons").innerHTML = `
     ${run ? `<button class="big primary" id="t-resume">冒険を再開する<small>${esc(DUNGEONS.find(d=>d.id===run.dg)?.name)} ${run.floor}F / ${DIFFS[run.diff].name}</small></button>` : ""}
@@ -70,7 +77,7 @@ function moveRowHTML(mv, pre="", extra=""){
   return `<tr title="${esc(mv.desc||"")}"><td class="dim">${pre}</td><td><b>${esc(mv.name)}</b>${mv.src==="sheet"?" <small class=\"tag\">OC</small>":mv.src==="guess"?" <small class=\"tag\">推定</small>":""}</td><td>${mv.type?`<span class="type" style="background:${TYPE_COLOR[mv.type]}">${mv.type}</span>`:""}</td><td>${mv.cat}</td><td>威力${pw}</td><td>命中${mv.acc||"—"}</td><td>PP${mv.pp}</td><td>${RANGE_NAME[mv.range]}</td>${extra}</tr>`;
 }
 function oshiScreen(){
-  show("oshi");
+  show("oshi"); bgShow();
   charGrid($("#oshi-grid"), CHAR_DATA, c => {
     modal(`${charDetailHTML(c)}<p>このキャラを<b>推し</b>にしますか？ 推しは最初から仲間にいて、いつでも冒険に連れて行けます。他のキャラはダンジョンで仲間にしよう。</p>
       <div class="row"><button class="primary" id="o-ok">${esc(c.name)}に決めた！</button><button id="o-x">選びなおす</button></div>`);
@@ -83,7 +90,8 @@ function oshiScreen(){
 let townTab = "dungeon";
 function townScreen(tab){
   if (tab) townTab = tab;
-  show("town");
+  if ($("#town").hidden || R3D.mode!=="show") { show("town"); bgShow(); }
+  SND.startBgm("town");
   $("#town-gold").textContent = `${SAVE.gold}G`;
   $("#town-oshi").innerHTML = avatarHTML(SAVE.oshi, 36) + `<span>${esc(CHARS[SAVE.oshi].name)}の拠点</span>`;
   document.querySelectorAll("#town-tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab===townTab); b.onclick = () => townScreen(b.dataset.tab); });
@@ -158,7 +166,8 @@ function tabRecord(body){
    <h3>設定</h3>
    <label><input type="checkbox" id="s-auto" ${SAVE.settings.autoPick?"checked":""}> 道具を自動で拾う</label><br>
    <label><input type="checkbox" id="s-st" ${SAVE.settings.stairsConfirm?"checked":""}> 階段で確認する</label><br>
-   <label>マスの大きさ <select id="s-tile"><option value="0">自動</option><option value="24">小</option><option value="32">中</option><option value="44">大</option></select></label>
+   <label>マスの大きさ(2D) <select id="s-tile"><option value="0">自動</option><option value="24">小</option><option value="32">中</option><option value="44">大</option></select></label>
+   ${gfxSettingsHTML()}
    <h3>データ</h3><button id="s-reset" class="danger">セーブデータを消す</button>`;
   const upd = () => $("#code").value = exportCode($("#inc-run").checked);
   upd(); $("#inc-run").onchange = upd;
@@ -167,6 +176,7 @@ function tabRecord(body){
   $("#s-auto").onchange = e => { SAVE.settings.autoPick = e.target.checked; writeSave(); };
   $("#s-st").onchange = e => { SAVE.settings.stairsConfirm = e.target.checked; writeSave(); };
   $("#s-tile").value = SAVE.settings.tile; $("#s-tile").onchange = e => { SAVE.settings.tile = +e.target.value; writeSave(); };
+  bindGfxSettings();
   $("#s-reset").onclick = () => { if (confirm("本当に全部消しますか？元に戻せません。")) { localStorage.removeItem(SAVE_KEY); clearRun(); SAVE=null; titleScreen(); } };
 }
 function tabHelp(body){ body.innerHTML = $("#help-template").innerHTML; }
@@ -206,6 +216,7 @@ function finishRun(){
   }
   SAVE.stats.kills += R.stats.kills;
   writeSave(); clearRun();
+  SND.play(success ? "clear" : "gameover");
   const title = {clear:"ダンジョンクリア！", escape:"脱出成功", faint:"たおれてしまった…", wind:"吹き飛ばされた…", giveup:"あきらめた…"}[res];
   const newMembers = R.recruited.filter(c=>SAVE.roster.includes(c));
   modal(`<h2>${title}</h2><p>${esc(dg.name)} ${R.floor}F / ${D.name}</p><p>ターン数 ${R.turn} / 倒した敵 ${R.stats.kills}</p>
@@ -221,6 +232,8 @@ let cv, ctx, mm, mmctx, TS = 32, preview = null, pops = [], busy = false, askQ =
 function enterDungeonScreen(fresh){
   show("game");
   cv = $("#cv"); ctx = cv.getContext("2d"); mm = $("#minimap"); mmctx = mm.getContext("2d");
+  if (use3D()){ R3D.stop(); R3D.mapRef = null; R3D.mount($("#map-wrap"), "game"); cv.hidden = true; } else { R3D.stop(); cv.hidden = false; R3D.canvas?.remove(); }
+  SND.startBgm(RUN.dg);
   UIH = {log: addLog, onEvent, ask: a => { askQ.push(a); }};
   RUN.logs = RUN.logs || [];
   renderLog();
@@ -236,8 +249,25 @@ function floorBanner(){
   b.classList.add("on"); setTimeout(()=>b.classList.remove("on"), 1300);
   const last = RUN.logs[RUN.logs.length-1]; if (!last || last[0]!==`―― ${RUN.floor}F ――`) addLog(`―― ${RUN.floor}F ――`, "floor");
 }
+function logSfx(msg, cls){
+  if (/急所/.test(msg)) SND.play("crit");
+  else if (/ばつぐん/.test(msg)) SND.play("super");
+  else if (/外れた|当たらなかった/.test(msg)) SND.play("miss");
+  else if (/レベル\d+に上がった/.test(msg)) SND.play("levelup");
+  else if (/仲間になった/.test(msg)) SND.play("recruit");
+  else if (/をたおした/.test(msg)) SND.play("enemyDown");
+  else if (/はたおれた/.test(msg)) SND.play("faint");
+  else if (/モンスターハウス/.test(msg)) SND.play("alarm");
+  else if (/を踏んだ/.test(msg)) SND.play("trap");
+  else if (/ワープ/.test(msg)) SND.play("warp");
+  else if (/拾った/.test(msg)) SND.play("pickup");
+  else if (/回復|治った|復活/.test(msg) && cls!=="dim") SND.play("heal");
+  else if (cls==="buff") SND.play("buff");
+  else if (cls==="debuff") SND.play("debuff");
+}
 function addLog(msg, cls=""){
   if (!RUN) return;
+  logSfx(msg, cls);
   RUN.logs.push([msg, cls]); if (RUN.logs.length > 300) RUN.logs.splice(0, RUN.logs.length-300);
   const el = $("#log"); if (!el) return;
   const d = document.createElement("div"); d.className = cls; d.textContent = msg; el.appendChild(d);
@@ -247,6 +277,9 @@ function addLog(msg, cls=""){
 }
 function renderLog(){ const el = $("#log"); el.innerHTML = RUN.logs.slice(-80).map(([m,c])=>`<div class="${c}">${esc(m)}</div>`).join(""); el.scrollTop = el.scrollHeight; }
 function onEvent(e){
+  if (R3D.mode==="game") R3D.event(e);
+  if (e.type==="pop" && String(e.text).startsWith("-")) SND.play("hit");
+  if (e.type==="move" && e.mv.name!=="通常攻撃") SND.play("move", {f: 300 + (TYPES.indexOf(e.mv.type)+1)*40});
   if (e.type==="pop") pops.push({...e, t:performance.now()});
   else if (e.type==="move"){ flash = {tiles:e.tiles, color: e.u.side==="enemy"?"rgba(255,60,60,.35)":"rgba(80,200,255,.35)", t:performance.now()}; }
   else if (e.type==="throw"){ flash = {tiles:[e.to], color:"rgba(255,255,255,.4)", t:performance.now()}; }
@@ -285,7 +318,7 @@ function processAsk(){
 function nextFloor(){
   const dg = DUNGEONS.find(d=>d.id===RUN.dg);
   if (RUN.floor >= dg.floors){ RUN.over = "clear"; refresh(); return; }
-  RUN.floor++;
+  RUN.floor++; SND.play("stairs");
   for (const p of RUN.party){ p.stg = {a:0,b:0,c:0,d:0,spd:0,acc:0,eva:0,mot:0}; delete p.status.quick; }
   genFloor(); floorBanner(); saveRun(); refresh();
 }
@@ -295,6 +328,7 @@ function resize(){
   const wrap = $("#map-wrap");
   const w = wrap.clientWidth, h = wrap.clientHeight;
   TS = SAVE.settings.tile || (w < 600 ? 28 : 34);
+  if (R3D.mode) R3D.resize();
   const dpr = window.devicePixelRatio || 1;
   cv.width = w*dpr; cv.height = h*dpr; cv.style.width = w+"px"; cv.style.height = h+"px";
   ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -303,6 +337,7 @@ function resize(){
 function camera(){ const L = RUN.party[0]; const w = cv.clientWidth, h = cv.clientHeight; const up = !$("#modal").hidden && $("#modal").classList.contains("clear") ? 0.3 : 0.5; return [Math.round(w/2 - (L.x+0.5)*TS), Math.round(h*up - (L.y+0.5)*TS)]; }
 function draw(){
   if (!RUN || !RUN.map || !ctx) return;
+  if (R3D.mode==="game"){ R3D.syncGame(); drawMinimap(); return; }
   const R = RUN, m = R.map, dg = DUNGEONS.find(d=>d.id===R.dg), L = R.party[0];
   const w = cv.clientWidth, h = cv.clientHeight;
   ctx.fillStyle = "#0b0b10"; ctx.fillRect(0,0,w,h);
@@ -404,7 +439,7 @@ function effDesc(mv){
 function previewFor(u, mv, dir=u.dir){ return {tiles: moveTiles(u, mv, dir), targets: moveTargets(u, mv, dir).filter(t=>t!==u)}; }
 
 // ---------- モーダル ----------
-function modal(html, wide){ const m = $("#modal"); m.classList.remove("clear"); m.querySelector(".box").innerHTML = html; m.querySelector(".box").classList.toggle("wide", !!wide); m.hidden = false; }
+function modal(html, wide){ const m = $("#modal"); if (m.hidden) SND.play("open"); m.classList.remove("clear"); m.querySelector(".box").innerHTML = html; m.querySelector(".box").classList.toggle("wide", !!wide); m.hidden = false; }
 function closeModal(){ $("#modal").hidden = true; preview = null; modalKeys = null; }
 const isModalOpen = () => !$("#modal").hidden;
 let modalKeys = null;
@@ -534,11 +569,30 @@ function mainMenu(){
 }
 function settingsInGame(){
   modal(`<h3>設定</h3><label><input type="checkbox" id="g-auto" ${SAVE.settings.autoPick?"checked":""}> 道具を自動で拾う</label><br><label><input type="checkbox" id="g-st" ${SAVE.settings.stairsConfirm?"checked":""}> 階段で確認する</label><br>
-    <label>マスの大きさ <select id="g-tile"><option value="0">自動</option><option value="24">小</option><option value="32">中</option><option value="44">大</option></select></label><div class="row"><button id="g-x">閉じる</button></div>`);
+    <label>マスの大きさ(2D) <select id="g-tile"><option value="0">自動</option><option value="24">小</option><option value="32">中</option><option value="44">大</option></select></label>${gfxSettingsHTML()}<div class="row"><button id="g-x">閉じる</button></div>`);
+  bindGfxSettings(true);
   $("#g-auto").onchange = e => { SAVE.settings.autoPick = e.target.checked; writeSave(); };
   $("#g-st").onchange = e => { SAVE.settings.stairsConfirm = e.target.checked; writeSave(); };
   $("#g-tile").value = SAVE.settings.tile; $("#g-tile").onchange = e => { SAVE.settings.tile = +e.target.value; writeSave(); resize(); };
   $("#g-x").onclick = closeModal;
+}
+function gfxSettingsHTML(){
+  const s = SAVE.settings;
+  return `<h4>グラフィック・サウンド</h4>
+   <label>表示 <select id="gs-view"><option value="3d">3D</option><option value="2d">2D(軽量)</option></select></label>
+   <label>画質 <select id="gs-q"><option value="high">高(影あり)</option><option value="low">低(軽い)</option></select></label>
+   <label>カメラ距離 <input type="range" id="gs-cam" min="0.6" max="1.6" step="0.05" value="${s.camDist||1}"></label><br>
+   <label>BGM <input type="range" id="gs-bgm" min="0" max="1" step="0.05" value="${s.bgm??0.5}"></label>
+   <label>効果音 <input type="range" id="gs-sfx" min="0" max="1" step="0.05" value="${s.sfx??0.7}"></label>`;
+}
+function bindGfxSettings(inGame){
+  const s = SAVE.settings;
+  $("#gs-view").value = s.view||"3d"; $("#gs-q").value = s.quality||"high";
+  $("#gs-view").onchange = e => { s.view = e.target.value; writeSave(); if (inGame){ closeModal(); enterDungeonScreen(); } };
+  $("#gs-q").onchange = e => { s.quality = e.target.value; writeSave(); R3D.setQuality(s.quality); };
+  $("#gs-cam").oninput = e => { s.camDist = +e.target.value; writeSave(); };
+  $("#gs-bgm").oninput = e => { s.bgm = +e.target.value; writeSave(); SND.applyVolume(); };
+  $("#gs-sfx").oninput = e => { s.sfx = +e.target.value; writeSave(); SND.applyVolume(); SND.play("select"); };
 }
 function logFull(){ modal(`<h3>ログ</h3><div class="logfull">${RUN.logs.map(([m,c])=>`<div class="${c}">${esc(m)}</div>`).join("")}</div><div class="row"><button onclick="closeModal()">閉じる</button></div>`, true); const l = document.querySelector(".logfull"); l.scrollTop = l.scrollHeight; }
 
@@ -647,8 +701,11 @@ async function autoStairs(){
 // クリック/タップで調べる
 function canvasTile(ev){ const r = cv.getBoundingClientRect(); const [ox,oy] = camera(); return [Math.floor((ev.clientX-r.left-ox)/TS), Math.floor((ev.clientY-r.top-oy)/TS)]; }
 function setupGameUI(){
-  $("#cv").addEventListener("click", ev => { if (!canInput()) return; const [x,y] = canvasTile(ev); const u = unitAt(x,y); if (u && (u.side!=="enemy"||inSight(RUN.party[0],x,y))) inspect(u); else { const L = RUN.party[0]; const dx = Math.sign(x-L.x), dy = Math.sign(y-L.y); if (dx||dy){ const d = DIRS.findIndex(q=>q[0]===dx&&q[1]===dy); if (Math.max(Math.abs(x-L.x),Math.abs(y-L.y))===1){ pMove(d); after(); } else { L.dir = d; draw(); drawSide(); } } } });
+  $("#map-wrap").addEventListener("wheel", ev => { if (R3D.mode!=="game") return; ev.preventDefault(); R3D.zoom = clamp(R3D.zoom * (ev.deltaY>0?1.08:0.93), 0.55, 1.7); }, {passive:false});
+  $("#map-wrap").addEventListener("click", ev => { if (!canInput()) return; const [x,y] = R3D.mode==="game" ? R3D.pickTile(ev) : canvasTile(ev); const u = unitAt(x,y); if (u && (u.side!=="enemy"||inSight(RUN.party[0],x,y))) inspect(u); else { const L = RUN.party[0]; const dx = Math.sign(x-L.x), dy = Math.sign(y-L.y); if (dx||dy){ const d = DIRS.findIndex(q=>q[0]===dx&&q[1]===dy); if (Math.max(Math.abs(x-L.x),Math.abs(y-L.y))===1){ pMove(d); after(); } else { L.dir = d; draw(); drawSide(); } } } });
   document.querySelectorAll("#dpad [data-d]").forEach(b => { b.onclick = () => doDir(+b.dataset.d, $("#btn-dash").classList.contains("on")); });
+  $("#z-in").onclick = e => { e.stopPropagation(); R3D.zoom = clamp(R3D.zoom*0.85, 0.55, 1.7); };
+  $("#z-out").onclick = e => { e.stopPropagation(); R3D.zoom = clamp(R3D.zoom*1.15, 0.55, 1.7); };
   $("#btn-dash").onclick = () => $("#btn-dash").classList.toggle("on");
   $("#btn-turn").onclick = () => { turnMode = !turnMode; $("#btn-turn").classList.toggle("on", turnMode); };
   $("#btn-wait").onclick = () => { if (canInput()){ pWait(); after(); } };

@@ -147,3 +147,59 @@ td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 #mlog{display:none}
 @media (max-width:700px){#mlog{display:block;position:absolute;left:4px;right:4px;bottom:4px;font-size:12px;background:#000a;border-radius:6px;padding:2px 6px;pointer-events:none}
 #mlog .hurt,#mlog .enemy{color:#ff9a9a}#mlog .good{color:#8f8}#mlog .warn{color:var(--warn)}#mlog .lvup{color:#ff0}}
+/* ===== v2 ビジュアル ===== */
+html,body{font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Kaku Gothic ProN",system-ui,sans-serif}
+body{background:#0d0f18}
+#bg3d{position:fixed;inset:0;z-index:0}
+#bg3d canvas{display:block;width:100%;height:100%}
+#bg3d::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 30%,rgba(5,6,14,.55) 100%);pointer-events:none}
+#bg3d.flat{background:radial-gradient(circle at 30% 20%,#2a3a6a,#0d0f18 70%)}
+body[data-screen=game] #bg3d{display:none}
+.screen{position:relative;z-index:1}
+#title{background:linear-gradient(180deg,rgba(10,12,24,.1),rgba(10,12,24,.55))}
+#title h1{font-weight:800;letter-spacing:.04em;filter:drop-shadow(0 4px 0 rgba(0,0,0,.45)) drop-shadow(0 0 24px rgba(255,200,80,.35));animation:float 4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+#title .sub{color:#fff;text-shadow:0 2px 6px #000;margin-bottom:22px}
+#title-buttons button{backdrop-filter:blur(8px);background:rgba(30,34,52,.72);border:1px solid rgba(255,255,255,.18);box-shadow:0 6px 20px rgba(0,0,0,.35);transition:transform .15s}
+#title-buttons button:hover{transform:translateY(-2px) scale(1.02)}
+#title-buttons button.primary{background:linear-gradient(135deg,#4a72ff,#9a5cff);border-color:#b4a0ff}
+#oshi,#town{background:rgba(12,14,26,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);min-height:100vh;max-width:none;padding:14px max(14px,calc((100vw - 1100px)/2))}
+button{border-radius:10px;transition:background .15s,border-color .15s,transform .1s}
+button:active:not(:disabled){transform:scale(.97)}
+button.primary{background:linear-gradient(135deg,#3d63e0,#6a4ee0);border-color:#7d8cff}
+#town-tabs button{border-radius:20px;padding:6px 14px}
+#town-tabs button.on{background:linear-gradient(135deg,#ffd34a,#ff9a3a);color:#2a1a00;font-weight:800}
+.card{background:linear-gradient(180deg,rgba(50,56,82,.9),rgba(30,33,48,.9));transition:transform .12s, box-shadow .12s}
+.card:hover{transform:translateY(-3px);box-shadow:0 8px 18px rgba(0,0,0,.4)}
+.dcard{min-height:120px;box-shadow:0 6px 18px rgba(0,0,0,.35);position:relative;overflow:hidden}
+.dcard::after{content:"";position:absolute;right:-30px;top:-30px;width:120px;height:120px;border-radius:50%;background:var(--c);opacity:.18}
+.dcard:hover:not(.locked){transform:translateY(-3px)}
+#modal{backdrop-filter:blur(3px)}
+#modal .box{background:linear-gradient(180deg,rgba(38,42,62,.97),rgba(26,28,42,.97));border:1px solid rgba(255,255,255,.14);border-radius:16px;animation:pop .18s ease-out}
+#modal.clear{backdrop-filter:none}
+@keyframes pop{from{transform:scale(.94);opacity:0}}
+#modal h2{font-size:28px;text-align:center;background:linear-gradient(90deg,#ffd34a,#ff7aa8);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* ゲーム画面 */
+#game{background:#05060c}
+#map-wrap{background:#05060c}
+#cv3{position:absolute;left:0;top:0;display:block;touch-action:none}
+#fx-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+.pop{position:absolute;left:0;top:0;font-weight:800;font-size:22px;-webkit-text-stroke:4px #000;paint-order:stroke fill;white-space:nowrap;will-change:transform}
+.pop.big{font-size:30px;color:#ffe14a!important}
+#hud-top{background:linear-gradient(180deg,rgba(20,22,36,.95),rgba(20,22,36,.8));border-bottom:1px solid rgba(255,255,255,.08);font-weight:700}
+#side{background:linear-gradient(180deg,#1b1e2c,#141621)}
+.pm{background:rgba(255,255,255,.04);border-radius:10px;padding:4px 6px;margin-bottom:4px}
+.hpbar{height:14px;border-radius:7px;background:#06070c;box-shadow:inset 0 1px 2px #000}
+.hpbar i{border-radius:7px;transition:width .3s}
+#minimap{border:1px solid rgba(255,255,255,.1)}
+#quick-moves{background:#141621}
+.qm{background:linear-gradient(180deg,#2c3046,#222536);border-radius:10px}
+#controls{background:#141621}
+#actions button{border-radius:10px;background:linear-gradient(180deg,#2c3046,#222536)}
+#dpad button{border-radius:12px;background:linear-gradient(180deg,#2c3046,#222536)}
+#banner{background:radial-gradient(ellipse at center,rgba(0,0,0,.8),rgba(0,0,0,.35));font-weight:800;letter-spacing:.08em;text-shadow:0 3px 0 #000}
+#banner b{font-size:34px;background:linear-gradient(90deg,#fff,#ffd34a);-webkit-background-clip:text;background-clip:text;color:transparent}
+#zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px;z-index:4}
+#zoom button{width:34px;height:34px;padding:0;border-radius:50%;background:rgba(20,22,36,.75);font-size:18px}
+input[type=range]{vertical-align:middle;width:120px}
+label{display:inline-block;margin:3px 10px 3px 0}

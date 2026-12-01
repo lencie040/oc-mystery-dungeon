@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>オリキャラ不思議のダンジョン</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="bg3d"></div>
 <section id="title" class="screen">
   <h1>オリキャラ<br>不思議のダンジョン</h1>
-  <p class="dim">ターン制ローグライク ・ 難易度 Lv1〜Lv6</p>
+  <p class="sub">ターン制ローグライク ・ 難易度 Lv1〜Lv6</p>
   <div id="title-buttons"></div>
 </section>
 
@@ -28,7 +31,7 @@
 <section id="game" class="screen" hidden>
   <div id="hud-top"></div>
   <div id="main">
-    <div id="map-wrap"><canvas id="cv"></canvas><div id="mlog"></div><div id="banner"></div></div>
+    <div id="map-wrap"><canvas id="cv"></canvas><div id="mlog"></div><div id="zoom"><button id="z-in" title="ズームイン">＋</button><button id="z-out" title="ズームアウト">－</button></div><div id="banner"></div></div>
     <aside id="side">
       <div id="party"></div>
       <canvas id="minimap" width="208" height="136" title="クリック/Tabで拡大"></canvas>
@@ -74,15 +77,19 @@
   <li>倒した敵がたまに仲間になりたがります。水タイプ・飛タイプは水の上を歩けます。</li>
   <li>満腹度が0になるとHPが減っていきます。各階には制限ターンがあり(Lv2以上)、超えると風で吹き飛ばされます。</li>
   <li>Lv4以上では種と玉が未識別。使うか投げると正体が分かります。</li>
+  <li>表示は3D(キャラは2Dイラストの板)。重いときは設定で画質「低」か表示「2D」に。マウスホイールか右上の＋－でズーム。</li>
   <li>冒険は1歩ごとに自動保存されます。ブラウザを閉じても「冒険を再開する」で続きから。</li>
   </ul>
 </template>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="js/data.js"></script>
 <script src="js/moves.js"></script>
 <script src="js/rules.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/save.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render3d.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
