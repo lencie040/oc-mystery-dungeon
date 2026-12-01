@@ -1,0 +1,20 @@
+# オリキャラ不思議のダンジョン
+
+ブラウザで遊べるターン制ローグライク。GitHub Pages でそのまま動きます（ビルド不要）。
+
+- キャラデータ・独自技・タイプ相性はスプレッドシートから `tools/build_data.py` で `js/data.js` に変換
+- イラストは [oc_zukan/illust](https://github.com/lencie040/oc_zukan/tree/main/illust) から読み込み、無いキャラは漢字1文字で表示
+- 難易度 Lv1（初心者向け）〜 Lv6（ガチでやばい）
+- セーブはブラウザ内（localStorage）。セーブコードで別端末に引き継ぎ可能
+
+## データ更新
+```
+python3 tools/build_data.py
+```
+
+## ファイル構成
+- `js/moves.js` 技データ（ポケダン技 + シート技の自動解析、習得表生成）
+- `js/rules.js` 難易度・ダンジョン・道具・ワナ・タイプ相性
+- `js/engine.js` マップ生成・戦闘・AI・ターン進行
+- `js/ui.js` 画面・描画・入力
+- `js/save.js` セーブ・セーブコード
