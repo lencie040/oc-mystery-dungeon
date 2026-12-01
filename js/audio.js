@@ -144,7 +144,8 @@ function audioUnlock(){
   updateSoundBtn();
 }
 ["pointerdown","touchend","keydown","click"].forEach(ev => window.addEventListener(ev, audioUnlock, {capture:true}));
-document.addEventListener("visibilitychange", () => { if (!document.hidden && SND.ctx && SND.ctx.state!=="running") SND.ctx.resume(); });
+// 別のタブに切り替えたら音を止め、戻ったら再開
+document.addEventListener("visibilitychange", () => { if (!SND.ctx) return; if (document.hidden){ SND.ctx.suspend(); SND.htmlAudio?.pause(); } else { SND.ctx.resume(); SND.htmlAudio?.play().catch(()=>{}); } });
 function updateSoundBtn(){
   const b = document.getElementById("snd-btn"); if (!b) return;
   const on = SND.ctx && SND.ctx.state==="running" && !SND.muted;
