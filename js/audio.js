@@ -6,7 +6,9 @@ const SND = {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
     const c = this.ctx = new AC();
     this.master = c.createGain(); this.master.connect(c.destination);
-    const comp = c.createDynamicsCompressor(); comp.connect(this.master);
+    // コンプレッサーは軽めにかけ、後段で音量を持ち上げる(以前は小さすぎて聞こえにくかった)
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -12; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+    const makeup = c.createGain(); makeup.gain.value = 2.6; comp.connect(makeup); makeup.connect(this.master);
     this.sfxGain = c.createGain(); this.sfxGain.connect(comp);
     this.bgmGain = c.createGain(); this.bgmGain.connect(comp);
     // 簡易リバーブ
@@ -16,7 +18,29 @@ const SND = {
     this.applyVolume();
     return true;
   },
-  applyVolume(){ if (!this.ctx || !SAVE) return; const s = SAVE.settings; this.sfxGain.gain.value = (s.sfx ?? 0.7) * 0.6; this.bgmGain.gain.value = (s.bgm ?? 0.5) * 0.35; },
+  muted:false,
+  applyVolume(){
+    if (!this.ctx) return;
+    const s = SAVE?.settings || {};
+    this.muted = !!s.mute;
+    this.master.gain.value = this.muted ? 0 : 1;
+    this.sfxGain.gain.value = (s.sfx ?? 0.8);
+    this.bgmGain.gain.value = (s.bgm ?? 0.6) * 0.75;
+  },
+  // iPhone/iPad: 消音スイッチがONでも鳴るよう、無音の<audio>を再生してオーディオセッションを「再生」扱いにする
+  unlockIOS(){
+    if (this.htmlUnlocked) return; this.htmlUnlocked = true;
+    try {
+      const a = document.createElement("audio");
+      a.setAttribute("x-webkit-airplay","deny"); a.preload = "auto"; a.loop = true; a.volume = 0.01;
+      a.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQQAAAAAAAAA";
+      a.play().catch(()=>{});
+      this.htmlAudio = a;
+    } catch(e){}
+    // 1サンプルの無音バッファでWebAudioも起こす
+    try { const c = this.ctx, b = c.createBuffer(1,1,22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch(e){}
+  },
+  toggleMute(){ if (!SAVE) return; SAVE.settings.mute = !SAVE.settings.mute; writeSave(); this.ensure(); this.applyVolume(); updateSoundBtn(); if (!this.muted) this.play("select"); },
   tone({f=440, f2, type="sine", t=0, d=0.15, v=0.3, a=0.005, verb=0, dest}={}){
     const c = this.ctx; if (!c) return;
     const now = c.currentTime + t, o = c.createOscillator(), g = c.createGain();
@@ -111,5 +135,20 @@ const SND = {
     b.timer = setInterval(sched, 120); sched();
   },
 };
-// 最初のユーザー操作で音を有効化
-["pointerdown","keydown"].forEach(ev => window.addEventListener(ev, () => { if (SND.ensure() && SND.bgmKey && !SND.bgm){ const k = SND.bgmKey; SND.bgmKey = null; SND.startBgm(k); } }, {capture:true}));
+// 最初のユーザー操作で音を有効化(iOSはtouchendでないと解除できない場合がある)
+function audioUnlock(){
+  if (!SND.ensure()) return;
+  SND.unlockIOS();
+  if (SND.ctx.state !== "running") SND.ctx.resume().then(updateSoundBtn);
+  if (SND.bgmKey && !SND.bgm){ const k = SND.bgmKey; SND.bgmKey = null; SND.startBgm(k); }
+  updateSoundBtn();
+}
+["pointerdown","touchend","keydown","click"].forEach(ev => window.addEventListener(ev, audioUnlock, {capture:true}));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && SND.ctx && SND.ctx.state!=="running") SND.ctx.resume(); });
+function updateSoundBtn(){
+  const b = document.getElementById("snd-btn"); if (!b) return;
+  const on = SND.ctx && SND.ctx.state==="running" && !SND.muted;
+  b.textContent = SND.muted ? "🔇" : on ? "🔊" : "🔈";
+  b.title = SND.muted ? "音を出す" : on ? "ミュート" : "タップで音が出ます";
+  b.classList.toggle("off", !on);
+}

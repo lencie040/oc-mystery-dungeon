@@ -628,8 +628,10 @@ function gfxSettingsHTML(){
    <label>表示 <select id="gs-view"><option value="3d">3D</option><option value="2d">2D(軽量)</option></select></label>
    <label>画質 <select id="gs-q"><option value="high">高(影あり)</option><option value="low">低(軽い)</option></select></label>
    <label>カメラ距離 <input type="range" id="gs-cam" min="0.6" max="1.6" step="0.05" value="${s.camDist||1}"></label><br>
-   <label>BGM <input type="range" id="gs-bgm" min="0" max="1" step="0.05" value="${s.bgm??0.5}"></label>
-   <label>効果音 <input type="range" id="gs-sfx" min="0" max="1" step="0.05" value="${s.sfx??0.7}"></label>`;
+   <label>BGM <input type="range" id="gs-bgm" min="0" max="1" step="0.05" value="${s.bgm??0.6}"></label>
+   <label>効果音 <input type="range" id="gs-sfx" min="0" max="1" step="0.05" value="${s.sfx??0.8}"></label>
+   <button class="small" id="gs-test">♪ 音のテスト</button>
+   <p class="dim" style="font-size:12px">音が出ないとき: 画面右下の🔈をタップ / 端末の音量 / iPhoneは消音スイッチもONのままで鳴るようにしてあります</p>`;
 }
 function bindGfxSettings(inGame){
   const s = SAVE.settings;
@@ -639,6 +641,7 @@ function bindGfxSettings(inGame){
   $("#gs-cam").oninput = e => { s.camDist = +e.target.value; writeSave(); };
   $("#gs-bgm").oninput = e => { s.bgm = +e.target.value; writeSave(); SND.applyVolume(); };
   $("#gs-sfx").oninput = e => { s.sfx = +e.target.value; writeSave(); SND.applyVolume(); SND.play("select"); };
+  $("#gs-test").onclick = () => { audioUnlock(); if (s.mute){ s.mute = false; writeSave(); SND.applyVolume(); updateSoundBtn(); } SND.play("levelup"); };
 }
 function logFull(){ modal(`<h3>ログ</h3><div class="logfull">${RUN.logs.map(([m,c])=>`<div class="${c}">${esc(m)}</div>`).join("")}</div><div class="row"><button onclick="closeModal()">閉じる</button></div>`, true); const l = document.querySelector(".logfull"); l.scrollTop = l.scrollHeight; }
 
@@ -844,6 +847,8 @@ function setupGameUI(){
   $("#modal").addEventListener("click", e => { if (e.target.id==="modal" && !RUN?.over) { closeModal(); refresh(); } });
   window.addEventListener("resize", () => { if (!$("#game").hidden) resize(); });
   pollGamepad();
+  $("#snd-btn").onclick = e => { e.stopPropagation(); if (SND.ctx && SND.ctx.state==="running") SND.toggleMute(); else { audioUnlock(); SND.play("select"); } };
+  setTimeout(updateSoundBtn, 300);
 }
 // ---- ゲームパッド(標準配置) ----
 const GP_MAP = {0:"f", 1:"Escape", 2:"m", 3:"i", 4:"r", 8:"Tab", 9:"Escape", 6:"s", 7:"t", 12:"ArrowUp", 13:"ArrowDown", 14:"ArrowLeft", 15:"ArrowRight"};
