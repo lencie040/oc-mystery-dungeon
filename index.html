@@ -31,7 +31,7 @@
 <section id="game" class="screen" hidden>
   <div id="hud-top"></div>
   <div id="main">
-    <div id="map-wrap"><canvas id="cv"></canvas><div id="mlog"></div><div id="fade"></div><div id="zoom"><button id="z-in" title="ズームイン">＋</button><button id="z-out" title="ズームアウト">－</button></div><div id="banner"></div></div>
+    <div id="map-wrap"><canvas id="cv"></canvas><div id="mlog"></div><div id="bossbar" hidden></div><div id="bossintro"></div><div id="bigtext"></div><div id="fade"></div><div id="zoom"><button id="z-in" title="ズームイン">＋</button><button id="z-out" title="ズームアウト">－</button></div><div id="banner"></div></div>
     <aside id="side">
       <div id="party"></div>
       <canvas id="minimap" width="208" height="136" title="クリック/Tabで拡大"></canvas>
@@ -78,6 +78,7 @@
   <li>技の範囲: 正面 / 2マス先まで / 直線 / 直線貫通 / 正面3方向 / 周囲8マス / 部屋全体 / 自分 / 味方全体。</li>
   <li><b>特性</b>: シートの通常特性1・2・夢特性をダンジョン向けに再現。拠点の「仲間」で切り替え可能。夢特性はLv4以上の難易度でクリアすると解放。「登場時」の効果は各フロア開始時に発動します。対戦専用の特性はそれっぽい効果に置き換えています。</li>
   <li><b>天気</b>: フロアごとに晴れ・雨・雪・雷雨がランダムで発生し、技の威力や特性に影響します(雨: 水1.2倍・炎0.8倍、晴れ: 逆、雪: 氷1.2倍、雷雨: 電1.2倍)。</li>
+  <li><b>ボス</b>: 各ダンジョンの最上階(10F以上なら中間階にも中ボス)。ボスは力をためると攻撃範囲を<b>赤いマス</b>で予告し、次の行動で撃ちます。1歩で範囲外に出られます。部屋全体の大技は柱の陰に隠れて避けよう。HPが減ると本気モードになり手下を呼びます。倒すと必ず仲間になりたがります。</li>
   <li>倒した敵がたまに仲間になりたがります。水タイプ・飛タイプは水の上を歩けます。</li>
   <li>満腹度が0になるとHPが減っていきます。各階には制限ターンがあり(Lv2以上)、超えると風で吹き飛ばされます。</li>
   <li>Lv4以上では種と玉が未識別。使うか投げると正体が分かります。</li>
@@ -92,6 +93,7 @@
 <script src="js/rules.js"></script>
 <script src="js/abilities.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/boss.js"></script>
 <script src="js/save.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/render3d.js"></script>

@@ -7,6 +7,7 @@
 - three.js による3D表示(キャラは2Dイラストを板として表示)。設定で2D表示・低画質にも切替可
 - 効果音とBGMはWebAudioでその場で合成(音声ファイルなし)
 - 特性: シートの説明文を `js/abilities.js` で解析してダンジョン用効果に変換(対戦専用のものは置換)
+- ボス戦: 最上階(10F以上は中間階にも中ボス)。ボスの指定は `js/boss.js` の `BOSS_OVERRIDE` で変更可能
 - 難易度 Lv1（初心者向け）〜 Lv6（ガチでやばい）
 - セーブはブラウザ内（localStorage）。セーブコードで別端末に引き継ぎ可能
 
@@ -21,5 +22,6 @@ python3 tools/build_data.py
 - `js/engine.js` マップ生成・戦闘・AI・ターン進行
 - `js/render3d.js` 3D描画・エフェクト・タイトル背景
 - `js/audio.js` 効果音・BGM合成
+- `js/boss.js` ボス戦(アリーナ生成・予告攻撃・フェーズ)
 - `js/ui.js` 画面・2D描画・入力
 - `js/save.js` セーブ・セーブコード

@@ -60,6 +60,10 @@ const SND = {
       case "clear": [60,64,67,72,67,72,76,79,84].forEach((m,i)=>this.tone({f:n(m), type:"triangle", t:i*0.12, d:0.4, v:0.12, verb:0.5})); break;
       case "gameover": [67,63,60,55].forEach((m,i)=>this.tone({f:n(m), type:"sine", t:i*0.35, d:0.6, v:0.14, verb:0.7})); break;
       case "warp": this.tone({f:200, f2:1600, type:"sine", d:0.35, v:0.12, verb:0.6}); break;
+      case "charge": this.tone({f:120, f2:600, type:"sawtooth", d:0.6, v:0.12}); this.tone({f:240, f2:1200, type:"square", d:0.6, v:0.05}); break;
+      case "phase": this.noise({d:0.6, v:0.4, f:300, f2:2000, type:"lowpass"}); [48,51,55,58].forEach((m,i)=>this.tone({f:n(m), type:"sawtooth", t:i*0.08, d:0.5, v:0.08, verb:0.5})); break;
+      case "bossIntro": this.tone({f:55, f2:40, type:"sawtooth", d:1.4, v:0.2}); [45,52,57,60,64].forEach((m,i)=>this.tone({f:n(m), type:"square", t:0.2+i*0.12, d:0.8, v:0.06, verb:0.7})); this.noise({t:0, d:1.2, v:0.25, f:200, f2:3000, type:"bandpass"}); break;
+      case "bossDown": this.noise({d:1.0, v:0.5, f:1500, f2:80, type:"lowpass"}); [60,64,67,72,76,79,84].forEach((m,i)=>this.tone({f:n(m), type:"triangle", t:0.5+i*0.09, d:0.6, v:0.12, verb:0.6})); break;
       case "explode": this.noise({d:0.5, v:0.5, f:800, f2:60, type:"lowpass"}); this.tone({f:90, f2:30, type:"sine", d:0.5, v:0.4}); break;
     }
   },
@@ -75,6 +79,7 @@ const SND = {
     trench: {root:50, scale:[0,3,5,7,10], bpm:64, pad:"sine", lead:"sine", bass:true},
     sanctum:{root:69, scale:[0,2,4,7,11], bpm:80, pad:"sine", lead:"sine", bass:false},
     void:   {root:48, scale:[0,1,6,7,10], bpm:70, pad:"sawtooth", lead:"sine", bass:true},
+    boss:   {root:45, scale:[0,1,3,5,7,8,10], bpm:150, pad:"sawtooth", lead:"square", bass:true},
     end:    {root:52, scale:[0,1,3,7,8], bpm:92, pad:"sawtooth", lead:"square", bass:true},
   },
   startBgm(key){

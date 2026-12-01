@@ -260,6 +260,8 @@ const R3D = {
     const rg = new THREE.RingGeometry(0.36,0.48,24); rg.rotateX(-Math.PI/2);
     this.tgtMesh = new THREE.InstancedMesh(rg, new THREE.MeshBasicMaterial({color:"#fff36a", transparent:true, opacity:0.95, depthWrite:false}), 40);
     this.tgtMesh.count = 0; this.world.add(this.tgtMesh);
+    this.dangerMesh = new THREE.InstancedMesh(pg.clone(), new THREE.MeshBasicMaterial({color:"#ff2a2a", transparent:true, opacity:0.45, depthWrite:false, blending:THREE.AdditiveBlending}), 700);
+    this.dangerMesh.count = 0; this.dangerMesh.renderOrder = 2; this.world.add(this.dangerMesh);
     // 階段
     if (!opts.noStairs) this.stairs = this.makeStairs(th);
     // 漂う粒子
@@ -362,6 +364,13 @@ const R3D = {
       const H = e.small ? 0.7 : e.aspect>1.3 ? 0.9 : 1.08;
       o.w = Math.min(1.1, H*e.aspect); o.h = o.w/e.aspect;
     });
+    if (u.boss){
+      const aura = new THREE.Mesh(new THREE.RingGeometry(0.5,0.62,6).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:"#ff3a3a", transparent:true, opacity:0.8, depthWrite:false, blending:THREE.AdditiveBlending}));
+      aura.position.y = 0.03; grp.add(aura); o.aura = aura;
+      const glow = new THREE.PointLight("#ff4a3a", 1.4, 3.5); glow.position.y = 1.2; grp.add(glow); o.glow = glow;
+      o.bossScale = 1.65; label.visible = false;
+      ring.scale.setScalar(1.4); shadow.scale.set(1.5,1,1.1);
+    }
     grp.position.set(u.x, 0, u.y);
     this.fxGroup.add(grp);
     return o;
@@ -520,6 +529,7 @@ const R3D = {
     const fk = (now - (this.flashT||0))/250; this.hemiBoost = fk<1 ? (1-fk)*1.6 : 0;
     if (this.theme && !RUN.map.dark) this.hemi.intensity = this.theme.hemi[2]*0.55*(w==="rain"||w==="storm"?0.8:1) + this.hemiBoost;
   },
+  focusOn(x, y, ms){ this.focus = {x, y, until: performance.now()+ms}; },
   shake(ms=400, amp=0.25){ this.shakeT = performance.now()+ms; this.shakeAmp = amp; },
   event(e){
     if (!this.ok || this.mode!=="game") return;
@@ -547,6 +557,17 @@ const R3D = {
     else if (e.type==="abil"){ const o = this.units.get(e.u.uid); if (o){ this.popText(o.x, o.y, "✦"+e.name, "#ffe9a0", false, "abil"); this.ringFx(o.x, o.y, "#ffd860", 1.2, 450); } }
     else if (e.type==="summon"){ this.column(e.u.x, e.u.y, "#a0ffd0", 900); this.burst(e.u.x, e.u.y, "#a0ffd0", 20, 0.3, 0.7); }
     else if (e.type==="crit"){ this.punch = performance.now(); }
+    else if (e.type==="charge"){ const o = this.units.get(e.u.uid); if (o){ this.column(o.x, o.y, "#ff3a3a", 900); this.ringFx(o.x, o.y, "#ff5a3a", 2.2, 600); } }
+    else if (e.type==="blast"){
+      const col = TYPE_COLOR[e.mv.type] || "#ff6a3a";
+      const step = Math.max(1, Math.floor(e.tiles.length/40));
+      e.tiles.forEach(([x,y],i) => { if (i%step===0) this.burst(x, y, col, 8, 0.2, 0.8); });
+      for (const [x,y] of e.tiles) if (unitAt(x,y) && unitAt(x,y).side!=="enemy") this.column(x, y, col, 500);
+      this.ringFx(e.u.x, e.u.y, col, 10, 700); this.shake(600, 0.45); this.flashT = performance.now();
+    }
+    else if (e.type==="phase"){ const o = this.units.get(e.u.uid); if (o){ this.column(o.x, o.y, "#ff2a2a", 1400); this.burst(o.x, o.y, "#ff6a3a", 40, 0.4, 1.2); this.ringFx(o.x, o.y, "#ff2a2a", 6, 800); } this.shake(700, 0.4); this.flashT = performance.now(); }
+    else if (e.type==="bossIntro"){ const o = this.units.get(e.u.uid); if (o){ this.ringFx(o.x, o.y, "#ff3a3a", 4, 900); this.column(o.x, o.y, "#ff3a3a", 1500); } }
+    else if (e.type==="bossDown"){ const x = e.u.x, y = e.u.y; this.column(x, y, "#ffe25a", 2000); for (let i=0;i<4;i++) setTimeout(()=>{ this.burst(x, y, ["#ffe25a","#ff8a3a","#ffffff","#ff5aa8"][i], 40, 0.5, 1.4); this.ringFx(x, y, "#ffe25a", 5+i*2, 700); }, i*220); this.shake(900, 0.5); this.focusOn(x, y, 1600); }
   },
 
   // ---------- フレーム ----------
@@ -580,7 +601,9 @@ const R3D = {
       // 板は垂直に立て(壁にめり込まない)、カメラの俯角ぶん縦に伸ばして見た目を元の絵に近づける
       o.boardPivot.rotation.set(0, yaw, asleep ? 0.25 : 0);
       const comp = this.vcomp || 1;
-      o.board.scale.set(o.w * o.flip, o.h * comp, 1); o.board.position.y = o.h*comp/2;
+      const bs = o.bossScale || 1;
+      o.board.scale.set(o.w * o.flip * bs, o.h * comp * bs, 1); o.board.position.y = o.h*comp*bs/2;
+      if (o.aura){ o.aura.rotation.y += dt*1.5; o.aura.scale.setScalar(1 + Math.sin(now/300)*0.08); if (now > (o.nextAura||0)){ o.nextAura = now + 220; this.burst(o.fx, o.fy, "#ff5a3a", 3, 0.2, 0.25); } }
       // フェード
       o.alpha += ((o.vis ? 1 : 0) - o.alpha) * Math.min(1, dt*8);
       if (!o.vis && o.alpha < 0.02){ o.group.visible = false; }
@@ -604,10 +627,11 @@ const R3D = {
     const L = RUN.party[0], lo = this.units.get(L.uid);
     const tx = lo ? lo.fx : L.x, tz = lo ? lo.fy : L.y;
     const menuUp = !$("#modal").hidden && $("#modal").classList.contains("clear");
-    const want = new THREE.Vector3(tx, 0, tz + (menuUp ? 1.6 : 0));
+    const focusing = this.focus && now < this.focus.until;
+    const want = focusing ? new THREE.Vector3(this.focus.x, 0, this.focus.y + 0.6) : new THREE.Vector3(tx, 0, tz + (menuUp ? 1.6 : 0));
     this.camTarget.lerp(want, 1 - Math.pow(0.001, dt));
     const pk = (now - (this.punch||0))/260; const punchZ = pk<1 ? 1 - Math.sin(pk*Math.PI)*0.07 : 1;
-    const z = punchZ * this.zoom * (SAVE.settings.camDist || 1) * (this.camera.aspect < 0.8 ? 1.3 : 1);
+    const z = (focusing ? 0.7 : 1) * punchZ * this.zoom * (SAVE.settings.camDist || 1) * (this.camera.aspect < 0.8 ? 1.3 : 1);
     const off = new THREE.Vector3(0, 9.2*z, 6.4*z);
     this.camera.position.copy(this.camTarget).add(off);
     if (now < this.shakeT){ const a = this.shakeAmp * (this.shakeT-now)/500; this.camera.position.x += (Math.random()-0.5)*a; this.camera.position.y += (Math.random()-0.5)*a; }
@@ -624,6 +648,10 @@ const R3D = {
     if (preview){ let i=0; for (const [x,y] of preview.tiles){ if (i>=400) break; m4.makeTranslation(x,0.03,y); this.prevMesh.setMatrixAt(i++,m4); } this.prevMesh.count = i; this.prevMesh.instanceMatrix.needsUpdate = true;
       let j=0; for (const t of preview.targets){ if (j>=40) break; m4.makeTranslation(t.x,0.05,t.y); this.tgtMesh.setMatrixAt(j++,m4); } this.tgtMesh.count = j; this.tgtMesh.instanceMatrix.needsUpdate = true; this.prevMesh.material.opacity = 0.3+Math.sin(now/180)*0.08; }
     else if (this.prevMesh){ this.prevMesh.count = 0; this.tgtMesh.count = 0; }
+    if (this.dangerMesh){
+      if (dangerTiles){ let i=0; for (const [x,y] of dangerTiles){ if (i>=700) break; m4.makeTranslation(x,0.04,y); this.dangerMesh.setMatrixAt(i++,m4); } this.dangerMesh.count = i; this.dangerMesh.instanceMatrix.needsUpdate = true; this.dangerMesh.material.opacity = 0.35 + Math.sin(now/110)*0.2; }
+      else this.dangerMesh.count = 0;
+    }
   },
   // ダンジョンの状態をシーンへ反映(ターン毎に呼ぶ)
   syncGame(){

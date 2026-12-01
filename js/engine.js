@@ -69,6 +69,9 @@ function speedActs(u, turn){
 // ---------- マップ生成 ----------
 function genFloor(){
   const R = RUN, D = DIFFS[R.diff];
+  const bi = bossFloorInfo(R);
+  if (bi) return genBossFloor(bi);
+  R.boss = null;
   const W = 52, H = 34;
   R.stairs = {x:0,y:0}; R.leaderActs = 1; R.itemsKnown = false; R.floorReady = false;
   { const dgid = R.dg, r0 = Math.random(); const bias = {beach:"sun",forest:"rain",hill:"storm",trench:"rain",sanctum:"sun",kitchen:"sun",void:"storm",end:"snow"}[dgid];
@@ -348,7 +351,7 @@ function calcDamage(u, t, mv, opts={}){
   switch (mv.cat){
     case "物理": A = effStat(u,"a"); Dv = effStat(t,"b",ign); break;
     case "特殊": A = effStat(u,"c"); Dv = effStat(t,"d",ign); break;
-    case "虚空": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = refStat(t.lv) * (1 + 0.25*Math.max(0,t.stg.mot)) / (t.mul||1) * 1.0; pow = mv.pow*45; break;
+    case "虚空": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = refStat(t.lv) * (1 + 0.25*Math.max(0,t.stg.mot)) / (t.mul||1) * 1.0; pow = mv.pow*38; break;
     case "反質": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = Math.max(effStat(t,"b"),effStat(t,"d")); break;
     case "封印": A = Math.max(effStat(u,"a"),effStat(u,"c")); Dv = effStat(t,"s"); break;
     default: A = effStat(u,"a"); Dv = effStat(t,"b");
@@ -395,6 +398,8 @@ function calcDamage(u, t, mv, opts={}){
     if (ft.weakFire && mtype==="炎") am *= ft.weakFire;
     if (ft.superTaken && tm>1) am *= ft.superTaken;
   }
+  if (mv.range==="R" || mv.range==="A" || mv.range==="W") am *= 0.75; // 範囲技の分散補正
+  if (u.boss) am *= 0.8; // ボスは手数が多いぶん一撃は控えめ
   dmg *= am;
   let crate = (mv.eff.crit ? 0.25 : 0.0625) * (fu.critMul||1) + (fu.konshin||0)/100;
   if ((fu.firstKonshin && !u.af.firstHitDone) || u.af.konshinAll) crate = 1;
@@ -427,6 +432,7 @@ function inflict(t, st){
   if (t.hp<=0) return;
   if (st==="flinch"){ t.status.flinch = 1; return; }
   if (t.status[st]) return;
+  if (t.boss && ["sleep","frz","stiff","flinch","conf","slow"].includes(st)){ if (st==="flinch" || chance(60)){ log(`${unitName(t)}には効かなかった！`,"dim"); return; } }
   const fi = afx(t);
   if (fi.immuneStatus && fi.immuneStatus.includes(st)){ abilLog(t, `${STATUS_NAME[st]||st}にならない！`); return; }
   if (fi.weatherCond?.cure && RUN?.weather===fi.weatherCond.w && STATUS_NAME[st]) return;
@@ -436,7 +442,7 @@ function inflict(t, st){
   if (st==="frz" && types.includes("氷")) return;
   if (st==="para" && types.includes("電")) return;
   const dur = {psn:20,tox:20,burn:15,para:12,sleep:3+rnd(4),conf:5+rnd(3),frz:8,stiff:3,miasma:12,mummy:3,slow:10,quick:12}[st] || 8;
-  t.status[st] = dur; if (st==="tox") t.toxN = 1;
+  t.status[st] = t.boss ? Math.max(1, Math.ceil(dur/2)) : dur; if (st==="tox") t.toxN = 1;
   log(`${unitName(t)}は${STATUS_NAME[st]||st}状態になった！`, "debuff");
 }
 function abilLog(u, msg){ if (!u.abil) return; const a = abilOf(u.cid, u.abil.slot); if (!RUN || (u.side==="enemy" && !visibleToParty(u.x,u.y))) return; log(`[${a.name}] ${unitName(u)}: ${msg}`, "abil"); UIH.onEvent({type:"abil", u, name:a.name}); }
@@ -448,6 +454,7 @@ function hpChange(t, d, src){
     else if (f.endure && !t.af.endured){ t.af.endured = true; d = -(t.hp-1); abilLog(t, "HP1で踏みとどまった！"); }
   }
   t.hp = clamp(t.hp + d, 0, t.maxhp);
+  if (t.boss && t.hp>0 && d<0) bossPhaseCheck(t);
   fx(t.x, t.y, (d>0?"+":"")+d, d>0?"#6f6":"#fff");
   if (t.hp<=0) onFaint(t, src);
 }
@@ -511,7 +518,7 @@ function applyMoveTo(u, t, mv){
     if (ft.contactReflect>=0.5) hpChange(t, Math.floor(dmg*ft.contactReflect));
     return;
   }
-  if (e.ohko && chance(mv.cat==="封印"?12:30) && t.lv <= u.lv+3 && !(ft.sturdy && t.hp>=t.maxhp)){ log(`一撃必殺！`,"crit"); hpChange(t,-t.hp,u); return; }
+  if (e.ohko && chance(mv.cat==="封印"?12:30) && t.lv <= u.lv+3 && !t.boss && !(ft.sturdy && t.hp>=t.maxhp)){ log(`一撃必殺！`,"crit"); hpChange(t,-t.hp,u); return; }
   const hits = e.multi ? e.multi[0] + rnd(e.multi[1]-e.multi[0]+1) : 1;
   let total = 0;
   for (let h=0; h<hits && t.hp>0; h++){
@@ -570,8 +577,9 @@ function onFaint(t, src){
     R.party = R.party.filter(p=>p!==t); R.units = R.units.filter(p=>p!==t);
     return;
   }
-  log(`${unitName(t)}をたおした！`,"good");
+  if (!t.boss) log(`${unitName(t)}をたおした！`,"good");
   R.units = R.units.filter(p=>p!==t);
+  if (t.boss){ const base = CHARS[t.cid].st.reduce((a,b)=>a+b,0)/8; const exp = Math.floor(base*t.lv/4*3*DIFFS[R.diff].expMul); for (const p of R.party) gainExp(p, exp); R.stats.kills++; onBossDown(t); return; }
   R.stats.kills++;
   // 経験値(パーティ全員)
   const base = CHARS[t.cid].st.reduce((a,b)=>a+b,0)/8;
@@ -715,6 +723,8 @@ function nearestFoe(u){
   return best;
 }
 function aiAct(u){
+  if (u.boss) return bossAct(u);
+  if (u.minion && RUN.boss && !RUN.boss.awake) return;
   const R = RUN;
   if (u.status.conf && chance(50)){ const d = rnd(8); const [dx,dy]=DIRS[d]; u.dir=d; if (canStep(u,dx,dy) && !unitAt(u.x+dx,u.y+dy)){ u.x+=dx; u.y+=dy; } return; }
   if (u.side!=="enemy" && u.tactic==="wait"){ const f = nearestFoe(u); if (f && Math.max(Math.abs(f.x-u.x),Math.abs(f.y-u.y))===1) return aiAttack(u,f); return; }
@@ -755,6 +765,7 @@ function aiAttack(u, foe){
     if (slot.pp<=0 || (ally && !slot.on)) continue;
     const mv = MOVES[slot.name];
     if (mv.noRepeat && u.lastMove===mv.name) continue;
+    if (u.boss && (mv.range==="R"||mv.range==="A") && RUN.turn - (u.af.roomMoveTurn||-99) < 3) continue;
     if (mv.cat==="変化"){
       if (mv.range==="S" && mv.eff.self && Object.entries(mv.eff.self).every(([k])=>u.stg[k]>=2)) continue;
       if (mv.eff.heal && u.hp > u.maxhp*0.5) continue;
@@ -779,7 +790,7 @@ function aiAttack(u, foe){
   const useRate = u.side==="enemy" ? (RUN.diff>=5?0.75:RUN.diff>=3?0.6:0.45) : 0.8;
   if (opts.length && (opts[0].score > basicScore || Math.random()<useRate) && Math.random() < (basicOk?useRate+0.15:0.9)){
     const o = (Math.random()<0.75 || opts.length===1) ? opts[0] : pick(opts);
-    u.dir = o.d; useMove(u, o.mv, o.slot); return;
+    u.dir = o.d; if (o.mv.range==="R"||o.mv.range==="A") u.af.roomMoveTurn = RUN.turn; useMove(u, o.mv, o.slot); return;
   }
   if (basicOk){ u.dir = fdir; basicAttack(u); return; }
   stepToward(u, foe.x, foe.y);
@@ -814,6 +825,7 @@ function endTurn(){
       if (blockedByStatus(u)) break;
       aiAct(u);
       if (u.af.extraAct && u.hp>0 && !R.over){ u.af.extraAct = 0; aiAct(u); }
+      if (u.boss && R.diff>=4 && R.turn%3===0 && u.hp>0 && !R.over && !R.boss.charge) aiAct(u);
     }
   }
   if (R.over) return;
@@ -827,17 +839,17 @@ function endTurn(){
   if (R.belly<=20 && !R.warnBelly20){ R.warnBelly20 = true; log("おなかがへってきた…(満腹度20)","warn"); }
   if (R.belly>20) R.warnBelly20 = false;
   // 敵の自然発生
-  if (R.turn % 36 === 0 && R.units.filter(u=>u.side==="enemy").length < 12){
+  if (R.map.kind!=="boss" && R.turn % 36 === 0 && R.units.filter(u=>u.side==="enemy").length < 12){
     for (let k=0;k<30;k++){ const rm = pick(R.map.rooms); const x=rm.x+rnd(rm.w), y=rm.y+rnd(rm.h); if (tileAt(x,y)===T_FLOOR && !unitAt(x,y) && !visibleToParty(x,y)){ spawnEnemy(x,y); break; } }
   }
   // 風
-  if (D.wind){
+  if (D.wind && R.map.kind!=="boss"){
     const left = D.wind - R.floorTurn;
     if ([250,100,30].includes(left)) log(left>=250?"どこからか風が吹いてきた…":left>=100?"風が強くなってきた！":"もうすぐ吹き飛ばされそうだ！！","warn");
     if (left<=0){ log("強い風に吹き飛ばされてしまった！","hurt"); R.over="wind"; UIH.onEvent({type:"gameover"}); return; }
   }
   R.leaderActs = speedActs(L, R.turn);
-  checkMonsterHouse();
+  checkMonsterHouse(); checkBoss();
   updateSeen();
 }
 function checkMonsterHouse(){
@@ -885,6 +897,7 @@ function pMove(dir, opts={}){
 function afterStep(opts={}){
   const R = RUN, L = R.party[0];
   updateSeen();
+  checkBoss();
   // 道具
   const it = R.items.find(i=>i.x===L.x&&i.y===L.y);
   if (it){
@@ -926,6 +939,7 @@ function triggerTrap(tr){
 }
 function warpUnit(u){
   const R = RUN;
+  if (u.boss || R.map.kind==="boss" && u.side==="enemy"){ log(`${unitName(u)}はその場に踏みとどまった！`,"dim"); return; }
   for (let k=0;k<300;k++){ const rm = pick(R.map.rooms); const x=rm.x+rnd(rm.w), y=rm.y+rnd(rm.h); if (tileAt(x,y)===T_FLOOR && !unitAt(x,y) && !(x===R.stairs.x&&y===R.stairs.y)){ u.x=x; u.y=y; break; } }
   log(`${unitName(u)}はワープした！`);
   if (u===R.party[0]) updateSeen();
@@ -983,8 +997,8 @@ function useItem(idx, target){
     case "powerseed": tgt.boost = (tgt.boost||0)+1; log(`${unitName(tgt)}の力がみなぎる！`,"buff"); break;
     case "escape": log("ダンジョンから脱出した！","good"); R.over = "escape"; UIH.onEvent({type:"gameover"}); return;
     case "warporb": warpUnit(L); break;
-    case "stiffen": for (const e of roomFoes()) e.status.stiff = 6; log("部屋の敵がすくんで動けなくなった！","buff"); break;
-    case "thunder": for (const e of roomFoes()) hpChange(e,-Math.max(1,Math.floor(e.maxhp*0.3)),L); break;
+    case "stiffen": for (const e of roomFoes()) if (e.boss) inflict(e,"stiff"); else e.status.stiff = 6; log("部屋の敵がすくんで動けなくなった！","buff"); break;
+    case "thunder": for (const e of roomFoes()) hpChange(e,-Math.max(1,Math.floor(e.maxhp*(e.boss?0.08:0.3))),L); break;
     case "sleeporb": for (const e of roomFoes()) inflict(e,"sleep"); break;
     case "slowerorb": for (const e of roomFoes()) inflict(e,"slow"); break;
     case "mapper": R.map.seen.fill(1); R.map.stairsKnown = true; R.itemsKnown = true; log("フロアの様子がわかった！","buff"); break;

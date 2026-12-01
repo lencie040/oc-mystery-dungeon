@@ -120,6 +120,7 @@ function tabDungeon(body){
     return `<button class="dcard ${ok?"":"locked"}" data-id="${dg.id}" style="--c:${dg.color};--w:${dg.wall}">
       <b>${ok?esc(dg.name):"？？？"}</b><span>${dg.floors}F ・ 敵Lv${dg.lv}〜</span>
       <span class="types">${ok?(dg.types?typeBadges(dg.types):"全タイプ"):`「${esc(DUNGEONS.find(d=>d.id===dg.req).name)}」をクリアで解放`}</span>
+      ${ok ? `<span class="dim" style="font-size:12px">ボス: ${SAVE.bossBeaten?.[dg.id] ? esc(CHARS[SAVE.bossBeaten[dg.id]].name) : "？？？"}${dg.floors>=10 ? ` / 中ボス(${Math.floor(dg.floors/2)}F): ${SAVE.bossBeaten?.[dg.id+":mid"] ? esc(CHARS[SAVE.bossBeaten[dg.id+":mid"]].name) : "？？？"}` : ""}</span>` : ""}
       <span class="stars">${[1,2,3,4,5,6].map(l=>`<i class="${cl[l]?"got":""}" title="Lv${l}">${l}</i>`).join("")}</span></button>`; }).join("")}</div>`;
   body.querySelectorAll(".dcard").forEach(b => b.onclick = () => { const dg = DUNGEONS.find(d=>d.id===b.dataset.id); if (!isUnlocked(dg)) return toast("まだ行けない"); prepScreen(dg); });
 }
@@ -245,13 +246,24 @@ function finishRun(){
 }
 
 // ================= ダンジョン画面 =================
+let dangerTiles = null;
+function bigText(text, color){ const b = $("#bigtext"); b.textContent = text; b.style.color = color; b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
+function bossIntro(u, mid){
+  const c = CHARS[u.cid], el = $("#bossintro");
+  el.innerHTML = `<div class="bi-in"><div class="bi-tag">${mid ? "MID BOSS" : "BOSS"}</div>${c.img ? `<img src="${IMG_BASE+encodeURIComponent(c.img)}" alt="">` : avatarHTML(u.cid, 160)}<div class="bi-name">${esc(c.name)}</div><div class="bi-sub">Lv${u.lv} ${typeBadges(c.types)}${u.abil ? ` ・ 特性「${esc(abilOf(u.cid,u.abil.slot).name)}」` : ""}</div></div>`;
+  el.classList.add("on"); busy = true;
+  SND.play("bossIntro"); SND.startBgm("boss");
+  if (R3D.mode==="game") R3D.focusOn(u.x, u.y, 2200);
+  setTimeout(() => { el.classList.remove("on"); busy = false; after(); }, 2300);
+}
 let cv, ctx, mm, mmctx, TS = 32, preview = null, pops = [], busy = false, askQ = [], dashing = false, turnMode = false, flash = null;
 function enterDungeonScreen(fresh){
   for (const u of RUN.units.concat(RUN.party)){ u.af = u.af || {}; u.shield = u.shield || 0; if (u.abil===undefined){ const sl = pickAbilSlot(u.cid, u.side); u.abil = sl===null ? null : {slot:sl}; } }
   show("game");
   cv = $("#cv"); ctx = cv.getContext("2d"); mm = $("#minimap"); mmctx = mm.getContext("2d");
   if (use3D()){ R3D.stop(); R3D.mapRef = null; R3D.mount($("#map-wrap"), "game"); cv.hidden = true; } else { R3D.stop(); cv.hidden = false; R3D.canvas?.remove(); }
-  SND.startBgm(RUN.dg);
+  SND.startBgm(RUN.boss && RUN.boss.awake && !RUN.boss.defeated ? "boss" : RUN.dg);
+  dangerTiles = RUN.boss?.charge ? RUN.boss.charge.list : null;
   UIH = {log: addLog, onEvent, ask: a => { askQ.push(a); }};
   RUN.logs = RUN.logs || [];
   renderLog();
@@ -263,7 +275,7 @@ function enterDungeonScreen(fresh){
 }
 function floorBanner(){
   const dg = DUNGEONS.find(d=>d.id===RUN.dg), m = RUN.map;
-  const b = $("#banner"); b.innerHTML = `<b>${esc(dg.name)}</b><br>${RUN.floor}F${m.kind==="maze"?"<small>迷路の階</small>":m.kind==="big"?"<small>大部屋</small>":""}${m.dark?"<small>暗い階</small>":""}`;
+  const b = $("#banner"); b.innerHTML = `<b>${esc(dg.name)}</b><br>${RUN.floor}F${m.kind==="maze"?"<small>迷路の階</small>":m.kind==="big"?"<small>大部屋</small>":""}${m.dark?"<small>暗い階</small>":""}${m.kind==="boss"?`<small>${RUN.boss?.mid?"中ボスの間":"ボスの間"}</small>`:""}`;
   b.classList.add("on"); setTimeout(()=>b.classList.remove("on"), 1300);
   const last = RUN.logs[RUN.logs.length-1]; if (!last || last[0]!==`―― ${RUN.floor}F ――`) addLog(`―― ${RUN.floor}F ――`, "floor");
 }
@@ -298,6 +310,11 @@ function onEvent(e){
   if (R3D.mode==="game") R3D.event(e);
   if (e.type==="pop" && String(e.text).startsWith("-")) SND.play("hit");
   if (e.type==="move" && e.mv.name!=="通常攻撃") SND.play("move", {f: 300 + (TYPES.indexOf(e.mv.type)+1)*40});
+  if (e.type==="bossIntro") bossIntro(e.u, e.mid);
+  else if (e.type==="charge"){ dangerTiles = e.tiles; SND.play("charge"); toast(e.pat==="nova" ? "柱の陰に隠れろ！" : "赤いマスから離れろ！"); }
+  else if (e.type==="blast"){ dangerTiles = null; SND.play("explode"); }
+  else if (e.type==="phase"){ SND.play("phase"); bigText(e.phase===2 ? "本気モード！" : "怒り状態！", "#ff6a4a"); }
+  else if (e.type==="bossDown"){ dangerTiles = null; SND.play("bossDown"); bigText(RUN.boss?.mid ? "中ボス撃破！" : "BOSS DEFEATED", "#ffd84a"); setTimeout(()=>SND.startBgm(RUN?.dg||"town"), 2500); }
   if (e.type==="pop") pops.push({...e, t:performance.now()});
   else if (e.type==="move"){ flash = {tiles:e.tiles, color: e.u.side==="enemy"?"rgba(255,60,60,.35)":"rgba(80,200,255,.35)", t:performance.now()}; }
   else if (e.type==="throw"){ flash = {tiles:[e.to], color:"rgba(255,255,255,.4)", t:performance.now()}; }
@@ -319,7 +336,7 @@ function processAsk(){
     menuModal("階段がある。進む？", [["進む", ()=>{ closeModal(); nextFloor(); }], ["やめる", ()=>{ closeModal(); refresh(); }]]);
   } else if (a.type==="recruit"){
     const c = CHARS[a.cid];
-    modal(`<div class="dh">${avatarHTML(a.cid,64)}<div><h3>${esc(c.name)}が仲間になりたそうにこちらを見ている！</h3>${typeBadges(c.types)}</div></div><p>仲間にしますか？</p>
+    modal(`<div class="dh">${avatarHTML(a.cid,64)}<div><h3>${a.boss ? `${esc(c.name)}「あなたたちについて行ってもいい？」` : `${esc(c.name)}が仲間になりたそうにこちらを見ている！`}</h3>${typeBadges(c.types)}</div></div><p>仲間にしますか？</p>
       <div class="row"><button class="primary" id="rc-y">仲間にする</button><button id="rc-n">やめておく</button></div>`);
     $("#rc-y").onclick = () => { closeModal(); acceptRecruit(a.cid, a.lv); refresh(); };
     $("#rc-n").onclick = () => { closeModal(); refresh(); };
@@ -383,6 +400,7 @@ function draw(){
   for (const it of R.items){ if (!(inSight(L,it.x,it.y) || (R.itemsKnown))) continue; if (!m.seen[it.y*m.W+it.x] && !R.itemsKnown) continue; ctx.fillText(it.id==="gold"?"💰":ITEMS[it.id].icon, ox+it.x*TS+TS/2, oy+it.y*TS+TS/2+1); }
   // プレビュー
   if (preview){ for (const [x,y] of preview.tiles){ ctx.fillStyle = "rgba(255,230,80,.35)"; ctx.fillRect(ox+x*TS,oy+y*TS,TS,TS); } for (const t of preview.targets){ ctx.strokeStyle="#ff3"; ctx.lineWidth=3; ctx.strokeRect(ox+t.x*TS+1,oy+t.y*TS+1,TS-2,TS-2); ctx.lineWidth=1; } }
+  if (dangerTiles){ ctx.fillStyle = `rgba(255,40,40,${0.3+Math.sin(performance.now()/150)*0.12})`; for (const [x,y] of dangerTiles) ctx.fillRect(ox+x*TS,oy+y*TS,TS,TS); requestAnimationFrame(draw); }
   if (flash && performance.now()-flash.t < 220){ ctx.fillStyle = flash.color; for (const [x,y] of flash.tiles) ctx.fillRect(ox+x*TS,oy+y*TS,TS,TS); }
   // ユニット
   for (const u of R.units){ if (u.hp<=0) continue; if (u.side==="enemy" && !inSight(L,u.x,u.y)) continue; drawUnit(u, ox+u.x*TS, oy+u.y*TS); }
@@ -427,6 +445,11 @@ function drawMinimap(){
 function drawSide(){
   const R = RUN, D = DIFFS[R.diff], dg = DUNGEONS.find(d=>d.id===R.dg);
   $("#hud-top").innerHTML = `<b>${esc(dg.name)}</b> ${R.floor}/${dg.floors}F <span class="dim">${D.name}</span> ・ ${R.gold}G ・ T${R.turn}${R.weather?`<span class="weather">${({sun:"☀️晴れ",rain:"🌧雨",snow:"❄️雪",storm:"⛈雷雨"})[R.weather]}</span>`:""}${D.wind?` <span class="${D.wind-R.floorTurn<100?"warn":"dim"}">風${Math.max(0,D.wind-R.floorTurn)}</span>`:""}`;
+  const bb = $("#bossbar"), bu = R.boss && R.boss.awake && !R.boss.defeated ? bossUnit() : null;
+  if (bu){ const k = bu.hp/bu.maxhp; bb.hidden = false;
+    bb.innerHTML = `<div class="bb-name">${R.boss.mid?"中ボス":"BOSS"} <b>${esc(unitName(bu))}</b> Lv${bu.lv} <span class="bb-ph">${"◆".repeat(R.boss.phase)}${"◇".repeat(Math.max(0,(R.boss.mid?2:R.diff>=3?3:2)-R.boss.phase))}</span>${bu.shield>0?` 🛡${bu.shield}`:""}${R.boss.charge?' <span class="warn">⚠ 力をためている</span>':""}</div><div class="bb-bar"><i class="trail" style="width:${(bb._trail ?? k)*100}%"></i><i class="fill" style="width:${k*100}%"></i><span>${bu.hp}/${bu.maxhp}</span></div>`;
+    clearTimeout(bb._t); bb._t = setTimeout(()=>{ bb._trail = k; const tr = bb.querySelector(".trail"); if (tr) tr.style.width = k*100+"%"; }, 450);
+  } else { bb.hidden = true; bb._trail = undefined; }
   const bk = R.belly/R.bellyMax;
   $("#party").innerHTML = R.party.map((u,i) => `<div class="pm ${i===0?"lead":""}">${avatarHTML(u.cid,30)}<div class="pmi"><div><b>${esc(unitName(u))}</b> Lv${u.lv} <span class="st">${Object.keys(u.status).map(k=>STATUS_NAME[k]||({slow:"鈍足",quick:"倍速"})[k]||"").filter(Boolean).join(" ")}</span></div>
     <div class="hpbar"><i style="width:${u.hp/u.maxhp*100}%;background:${u.hp/u.maxhp>0.5?"#4c4":u.hp/u.maxhp>0.25?"#db3":"#e33"}"></i><span>${u.hp}/${u.maxhp}</span></div>
