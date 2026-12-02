@@ -1,22 +1,30 @@
 // WebAudioで合成する効果音とBGM(外部ファイルなし)
 const SND = {
-  ctx:null, master:null, sfxGain:null, bgmGain:null, bgm:null, lastHit:0,
+  ctx:null, master:null, sfxGain:null, bgmGain:null, bgm:null, lastHit:0, lookahead:1.0,
   ensure(){
     if (this.ctx) { if (this.ctx.state==="suspended") this.ctx.resume(); return true; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
-    const c = this.ctx = new AC();
-    this.master = c.createGain(); this.master.connect(c.destination);
-    // コンプレッサーは軽めにかけ、後段で音量を持ち上げる(以前は小さすぎて聞こえにくかった)
-    const comp = c.createDynamicsCompressor(); comp.threshold.value = -12; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
-    const makeup = c.createGain(); makeup.gain.value = 2.6; comp.connect(makeup); makeup.connect(this.master);
-    this.sfxGain = c.createGain(); this.sfxGain.connect(comp);
-    this.bgmGain = c.createGain(); this.bgmGain.connect(comp);
-    // 簡易リバーブ
-    const len = c.sampleRate*1.6, buf = c.createBuffer(2, len, c.sampleRate);
-    for (let ch=0; ch<2; ch++){ const d = buf.getChannelData(ch); for (let i=0;i<len;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/len, 3); }
-    this.verb = c.createConvolver(); this.verb.buffer = buf; const vg = c.createGain(); vg.gain.value = 0.25; this.verb.connect(vg); vg.connect(comp);
+    // "playback": バッファを大きめに取り、3D描画で重い時も音が途切れ(プチプチし)にくくする
+    let c; try { c = new AC({latencyHint:"playback"}); } catch(e){ c = new AC(); }
+    this.build(c);
     this.applyVolume();
     return true;
+  },
+  // 音の経路: 各音 → sfx/bgm → コンプ → 持ち上げ → リミッター → 出力(1.0を超えて割れないように)
+  build(c){
+    this.ctx = c;
+    this.master = c.createGain(); this.master.connect(c.destination);
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.02; comp.release.value = 0.25;
+    const makeup = c.createGain(); makeup.gain.value = 2.0;
+    const lim = c.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    const out = c.createGain(); out.gain.value = 0.9;
+    comp.connect(makeup); makeup.connect(lim); lim.connect(out); out.connect(this.master);
+    this.sfxGain = c.createGain(); this.sfxGain.connect(comp);
+    this.bgmGain = c.createGain(); this.bgmGain.connect(comp);
+    // 簡易リバーブ(短めにして処理を軽く)
+    const len = Math.floor(c.sampleRate*1.1), buf = c.createBuffer(2, len, c.sampleRate);
+    for (let ch=0; ch<2; ch++){ const d = buf.getChannelData(ch); for (let i=0;i<len;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/len, 3); }
+    this.verb = c.createConvolver(); this.verb.buffer = buf; const vg = c.createGain(); vg.gain.value = 0.25; this.verb.connect(vg); vg.connect(comp);
   },
   muted:false,
   applyVolume(){
@@ -25,7 +33,7 @@ const SND = {
     this.muted = !!s.mute;
     this.master.gain.value = this.muted ? 0 : 1;
     this.sfxGain.gain.value = (s.sfx ?? 0.8);
-    this.bgmGain.gain.value = (s.bgm ?? 0.6) * 0.75;
+    this.bgmGain.gain.value = (s.bgm ?? 0.6) * 0.9;
   },
   // iPhone/iPad: 消音スイッチがONでも鳴るよう、無音の<audio>を再生してオーディオセッションを「再生」扱いにする
   unlockIOS(){
@@ -43,20 +51,21 @@ const SND = {
   toggleMute(){ if (!SAVE) return; SAVE.settings.mute = !SAVE.settings.mute; writeSave(); this.ensure(); this.applyVolume(); updateSoundBtn(); if (!this.muted) this.play("select"); },
   tone({f=440, f2, type="sine", t=0, d=0.15, v=0.3, a=0.005, verb=0, dest}={}){
     const c = this.ctx; if (!c) return;
-    const now = c.currentTime + t, o = c.createOscillator(), g = c.createGain();
+    const now = Math.max(c.currentTime + t, c.currentTime + 0.005), o = c.createOscillator(), g = c.createGain();
+    a = Math.max(a, 0.006); d = Math.max(d, a + 0.02);
     o.type = type; o.frequency.setValueAtTime(f, now); if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(20,f2), now+d);
     g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(v, now+a); g.gain.exponentialRampToValueAtTime(0.0001, now+d);
     o.connect(g); g.connect(dest || this.sfxGain); if (verb){ const s = c.createGain(); s.gain.value = verb; g.connect(s); s.connect(this.verb); }
     o.start(now); o.stop(now+d+0.05);
   },
-  noise({t=0, d=0.15, v=0.3, f=1200, q=1, type="bandpass", f2}={}){
+  noise({t=0, d=0.15, v=0.3, f=1200, q=1, type="bandpass", f2, dest}={}){
     const c = this.ctx; if (!c) return;
-    const now = c.currentTime + t, len = Math.ceil(c.sampleRate*d), b = c.createBuffer(1, len, c.sampleRate), dd = b.getChannelData(0);
+    const now = Math.max(c.currentTime + t, c.currentTime + 0.005), len = Math.ceil(c.sampleRate*(d+0.02)), b = c.createBuffer(1, len, c.sampleRate), dd = b.getChannelData(0);
     for (let i=0;i<len;i++) dd[i] = Math.random()*2-1;
     const s = c.createBufferSource(); s.buffer = b;
     const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, now); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, now+d); fl.Q.value = q;
-    const g = c.createGain(); g.gain.setValueAtTime(v, now); g.gain.exponentialRampToValueAtTime(0.0001, now+d);
-    s.connect(fl); fl.connect(g); g.connect(this.sfxGain); s.start(now);
+    const g = c.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(v, now+0.004); g.gain.exponentialRampToValueAtTime(0.0001, now+d);
+    s.connect(fl); fl.connect(g); g.connect(dest || this.sfxGain); s.start(now); s.stop(now+d+0.02);
   },
   play(name, opt={}){
     if (!this.ensure()) return;
@@ -122,17 +131,19 @@ const SND = {
     let i = 0, next = this.ctx.currentTime + 0.1;
     const b = this.bgm = {timer:null};
     const sched = () => {
-      while (next < this.ctx.currentTime + 0.4){
+      // 描画が重くてタイマーが遅れた時は、過ぎた拍を鳴らさず飛ばす(途中から急に鳴るとプチッとなる)
+      while (next < this.ctx.currentTime + 0.02){ i++; next += step; }
+      while (next < this.ctx.currentTime + this.lookahead){
         const t = next - this.ctx.currentTime;
         const bar = Math.floor(i/8)%4, chordRoot = prog[bar];
         if (i%8===0){ for (const k of [0,2,4]) this.tone({f:n(deg(chordRoot+k)-12), type:st.pad, t, d:step*8, v:0.05, a:0.3, verb:0.6, dest:this.bgmGain}); }
         if (st.bass && i%4===0) this.tone({f:n(deg(chordRoot)-24), type:"triangle", t, d:step*3.5, v:0.12, dest:this.bgmGain});
         const m = melody[i%32]; if (m!==null && i%2===0) this.tone({f:n(deg(m)), type:st.lead, t, d:step*1.8, v:st.lead==="square"?0.035:0.06, verb:0.4, dest:this.bgmGain});
-        if (i%2===1 && st.bpm>=96) this.noise({t, d:0.04, v:0.025, f:8000, q:1, type:"highpass"});
+        if (i%2===1 && st.bpm>=96) this.noise({t, d:0.07, v:0.018, f:6500, q:0.7, type:"bandpass", dest:this.bgmGain});
         i++; next += step;
       }
     };
-    b.timer = setInterval(sched, 120); sched();
+    b.timer = setInterval(sched, 100); sched();
   },
 };
 // 最初のユーザー操作で音を有効化(iOSはtouchendでないと解除できない場合がある)
