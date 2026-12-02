@@ -39,6 +39,8 @@ function makeUnit(cid, lv, side, mul=1, slot){
     tactic:"follow", lastMove:null, boost:0, abil: aslot===null ? null : {slot:aslot}, af:{}, shield:0};
 }
 const unitName = u => CHARS[u.cid].name;
+// 相方(名前指定)が同じ陣営にいるか
+function hasPartner(u, name){ if (!RUN) return false; const list = u.side==="enemy" ? RUN.units.filter(x=>x.side==="enemy"&&x.hp>0) : RUN.party; return list.some(x=>x!==u && x.hp>0 && CHARS[x.cid].name.includes(name)); }
 function stageMul(s){ return s>=0 ? (2+s)/2 : 2/(2-s); }
 function accMul(s){ return s>=0 ? (3+s)/3 : 3/(3-s); }
 function abilStatMul(u, k){
@@ -47,6 +49,7 @@ function abilStatMul(u, k){
   if (f.weatherCond && f.weatherCond.statMul && RUN?.weather===f.weatherCond.w) m *= f.weatherCond.statMul[k] || 1;
   if (f.marvel && k==="b" && Object.keys(u.status).some(s=>STATUS_NAME[s])) m *= 1.5;
   if (f.hpAbove && k==="c" && u.hp >= u.maxhp*f.hpAbove.th) m *= f.hpAbove.c;
+  if (f.partner && hasPartner(u, f.partner.name)) m *= f.partner.statMul[k] || 1;
   if (u.af?.stack && u.af.stack[k]) m *= u.af.stack[k];
   if (f.allyBoost && RUN && (k==="a"||k==="c"||k==="s")){ const mate = RUN.party[1]; if (mate && mate!==u && u.side!=="enemy") return m * (1 + f.allyBoost * mate[k]/Math.max(1,u[k])); }
   return m;
@@ -377,8 +380,9 @@ function calcDamage(u, t, mv, opts={}){
   if (fu.vsLowerLv && t.lv < u.lv) am *= fu.vsLowerLv;
   if (fu.lowHp?.pow && u.hp <= u.maxhp*fu.lowHp.th && (!fu.lowHp.types || fu.lowHp.types.includes(mtype))) am *= fu.lowHp.pow;
   if (fu.dealtMul) am *= fu.dealtMul;
-  if (fu.untilHit && (u.af.hitsTaken||0) < fu.untilHit.hits) am *= fu.untilHit.m;
+  if (fu.untilHit && (u.af.hitsTaken||0) < fu.untilHit.hits && (!fu.untilHit.cat || mv.cat===fu.untilHit.cat)) am *= fu.untilHit.m;
   if (fu.revenge && u.af.revenge) am *= fu.revenge;
+  if (mtype==="妖" && t.af?.fairyWeak >= RUN.turn) am *= 2;
   if (u.af.boost3) am *= 3;
   // 天気
   const W = RUN?.weather;
@@ -402,6 +406,7 @@ function calcDamage(u, t, mv, opts={}){
   if (u.boss) am *= 0.8; // ボスは手数が多いぶん一撃は控えめ
   dmg *= am;
   let crate = (mv.eff.crit ? 0.25 : 0.0625) * (fu.critMul||1) + (fu.konshin||0)/100;
+  if (fu.partner?.crit && hasPartner(u, fu.partner.name)) crate = Math.max(crate, fu.partner.crit);
   if ((fu.firstKonshin && !u.af.firstHitDone) || u.af.konshinAll) crate = 1;
   const crit = !opts.noCrit && Math.random() < crate;
   if (crit) dmg *= (fu.konshin || fu.firstKonshin || u.af.konshinAll) ? 2 : 1.5;
@@ -507,7 +512,7 @@ function applyMoveTo(u, t, mv){
     return;
   }
   if (t.af.feathers>0 && isFoe(u,t)){ t.af.feathers--; abilLog(t, "羽で攻撃を防いだ！"); return; }
-  const evaBonus = (ft.evaFlat||0) + (ft.weatherCond?.eva && RUN.weather===ft.weatherCond.w ? 15 : 0);
+  const evaBonus = (ft.evaFlat||0) + (ft.weatherCond?.eva && RUN.weather===ft.weatherCond.w ? 20 : 0);
   const accBase = (fu.sure ? 0 : mv.acc) * (fu.accMul||1);
   const accOk = e.sure || fu.sure || !mv.acc || (chance(accBase*accMul(u.stg.acc)/accMul(e.sure?0:t.stg.eva)) && !chance(evaBonus));
   if (!accOk){ log(`${unitName(t)}には当たらなかった！`,"dim"); fx(t.x,t.y,"MISS","#aaa"); if (ft.onMiss) for (const [k,v] of Object.entries(ft.onMiss)) setStage(t,k,v); return; }
@@ -537,7 +542,7 @@ function applyMoveTo(u, t, mv){
   }
   // --- 特性: 攻撃後 ---
   if (total>0){
-    t.af.hitsTaken = (t.af.hitsTaken||0)+1; t.af.revenge = true;
+    t.af.hitsTaken = (t.af.hitsTaken||0)+1; { const tf = afx(t); if (!tf.revengeTypes || tf.revengeTypes.includes(mv.type)) t.af.revenge = true; if (tf.fairyMark && u.hp>0){ u.af.fairyWeak = RUN.turn+1; abilLog(t, `${unitName(u)}にりんぷんが付いた！`); } }
     if (fu.miasma && t.hp>0){ const m = Math.max(1, Math.floor(total*fu.miasma)); log(`瘴気が${unitName(t)}をむしばむ！(${m})`, "abil"); hpChange(t, -m, u); }
     if (fu.drain && u.hp>0) hpChange(u, Math.max(1, Math.floor(total*fu.drain)));
     if (fu.healOnAtk && u.hp>0) hpChange(u, Math.max(1, Math.floor(u.maxhp*fu.healOnAtk)));

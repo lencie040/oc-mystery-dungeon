@@ -1,7 +1,7 @@
 // 特性: シートの説明文を解析してダンジョン用の効果(fx)に変換する。
 // 「登場時」= フロア開始時・出現時。「ターン」系はダンジョンのターンに読み替え。
 // 対戦専用の要素(交代・ダブルバトル・時刻・BGM等)はダンジョン向けに置換する。
-const TYPE_WORDS = {ノーマル:"無",ほのお:"炎",みず:"水",でんき:"電",くさ:"草",こおり:"氷",かくとう:"闘",どく:"毒",じめん:"地",ひこう:"飛",エスパー:"超",むし:"虫",いわ:"岩",ゴースト:"霊",ドラゴン:"竜",あく:"悪",はがね:"鋼",フェアリー:"妖",もぐもぐ:"食",やみ:"闇"};
+const TYPE_WORDS = {ノーマル:"無",電気:"電",ほのお:"炎",みず:"水",でんき:"電",くさ:"草",こおり:"氷",かくとう:"闘",どく:"毒",じめん:"地",ひこう:"飛",エスパー:"超",むし:"虫",いわ:"岩",ゴースト:"霊",ドラゴン:"竜",あく:"悪",はがね:"鋼",フェアリー:"妖",もぐもぐ:"食",やみ:"闇"};
 const STATUS_WORDS = {どく:"psn",もうどく:"tox",やけど:"burn",まひ:"para",ねむり:"sleep",こんらん:"conf",こおり:"frz",硬直:"stiff",瘴気:"miasma",ミイラ:"mummy",メロメロ:"conf",フローズン:"frz",オーブン:"burn"};
 const WEATHER_NAME = {sun:"晴れ", rain:"雨", snow:"雪", storm:"雷雨"};
 function typesIn(str){
@@ -151,10 +151,11 @@ function parseAbility(raw){
   if (/HP1\/4以下で食べるきのみをHP1\/2以下で食べる/.test(d)) fx.autoBerry = 1;
   if (/HP95%以下で自身にハーブ/.test(d)) fx.lowHp = {th:0.95, stage:{spd:1}};
   if (/むしタイプの技で攻撃するときのこうげき・とくこうが1\.5倍/.test(d)) fx.lowHp = {th:0.34, pow:1.5, types:["虫"]};
-  if (/攻撃を一度受けるまで攻撃と特攻4倍/.test(d)) fx.untilHit = {m:2.0, hits:1};
-  if (/自身が攻撃を2回受けるまで特攻を3倍/.test(d)) fx.untilHit = {m:1.8, hits:2};
-  if (/HPが50%以上なら特攻3倍/.test(d)) fx.hpAbove = {th:0.5, c:1.8};
-  if (/ダメージを受けた次のターン、自身が放つ技の威力が2倍|悪技を受けた次のターン、威力が2倍/.test(d)) fx.revenge = 1.5;
+  if (/攻撃を一度受けるまで攻撃と特攻4倍/.test(d)) fx.untilHit = {m:4, hits:1};
+  if (/自身が攻撃を2回受けるまで特攻を3倍/.test(d)) fx.untilHit = {m:3, hits:2, cat:"特殊"};
+  if (/HPが50%以上なら特攻3倍/.test(d)) fx.hpAbove = {th:0.5, c:3};
+  if (/ダメージを受けた次のターン、自身が放つ技の威力が2倍/.test(d)) fx.revenge = 2;
+  if (/悪技を受けた次のターン、威力が2倍/.test(d)){ fx.revenge = 2; fx.revengeTypes = ["悪"]; }
   // 登場時
   if (/^登場時|^場に出た時|^自分が場に出た時|^自身が場に出た時|^戦闘開始時/.test(d) || /登場時/.test(d)){
     const seg = d.split(/[。]/)[0];
@@ -182,8 +183,8 @@ function parseAbility(raw){
     if (/自身に悪タイプを追加/.test(d)) fx.addType = "悪";
     if (/自身に封印状態\(2ターン\)/.test(d)) onEnter.selfStatus = "stiff";
     if (/トリックルーム/.test(d)) onEnter.foes = {spd:-1};
-    if (/自身の(.)タイプの(?:技)?威力を([\d.]+)倍/.test(d)) fx.typePow = {[RegExp.$1]:+RegExp.$2};
-    if (/自身の反質攻撃の威力を3倍/.test(d)) fx.catPow = {反質:2};
+    if ((mm = d.match(/自身の(.)タイプの(?:技)?威力を([\d.]+)倍/))) fx.typePow = {[mm[1]]:+mm[2]};
+    if (/自身の反質攻撃の威力を3倍/.test(d)) fx.catPow = {反質:3};
     if (/場所を街中にし、自身の無タイプの技威力を1\.5倍/.test(d)) fx.typePow = {無:1.5};
     if (/H1段階下降|体力1段階ダウン/.test(d)) fx.statMul = {hp:0.9};
     if (Object.keys(onEnter).length) fx.onEnter = onEnter;
@@ -224,6 +225,7 @@ function parseAbility(raw){
 const ABIL_SPECIAL = {
 
  "あめふらし": {fx:{onEnter:{weather:"rain"}}, note:"フロア開始時に天気を雨にする"},
+ "あやかしのりんぷん": {fx:{fairyMark:1}, note:"攻撃を受けると、相手は次のターン妖技のダメージを2倍受ける"},
  "熟成アルコール": {fx:{vsStatus:{st:"psn", m:1.5}}, note:"毒状態の相手への攻撃1.5倍"},
  "不意打ちの一撃": {fx:{revenge:1.5}, note:"攻撃を受けた直後の技の威力1.5倍"},
  "シュガーハイ": {fx:{onMiss:{spd:2}}, note:"技を外す/攻撃をかわすと、すばやさ+2"},
@@ -258,8 +260,8 @@ const ABIL_SPECIAL = {
  "甘受の泥濘": {fx:{lowHp:{th:0.5, stage:{eva:1}}, onEnter:{foes:{a:-1}}}, note:"フロア開始時に部屋の敵のこうげき-1。HP半分以下で回避+1"},
  "超獣(1.5th)": {fx:{immuneStatus:["frz","burn","sleep","para"], immuneTypes:["氷","電","草","無","炎","水"]}, note:"こおり・やけど・ねむり・まひ無効、氷電草無炎水技無効"},
  "虚空の統率者": {fx:{guardian:{once:0}, catPow:{虚空:1.2}}, note:"味方への攻撃を肩代わりする。虚空技1.2倍"},
- "テレパシー共鳴": {fx:{statMul:{c:1.25,d:1.25}}, note:"とくこう・とくぼう1.25倍(相方がいない分を常時補正に置換)"},
- "ドラゴン共鳴": {fx:{statMul:{a:1.25,b:1.25}, critMul:2}, note:"こうげき・ぼうぎょ1.25倍、急所率2倍"},
+ "テレパシー共鳴": {fx:{partner:{name:"ふーろ", statMul:{c:1.5,d:1.5}}}, note:"仲間に「ふーろ」がいる時、とくこう・とくぼう1.5倍"},
+ "ドラゴン共鳴": {fx:{partner:{name:"はーろ", statMul:{a:1.5,b:1.5}, crit:0.5}}, note:"仲間に「はーろ」がいる時、こうげき・ぼうぎょ1.5倍、攻撃が50%で急所"},
  "はにょOS": {fx:{lowHp:{th:0.5, stage:{a:1,b:1}}}, note:"HP半分以下で一度だけこうげき・ぼうぎょ+1"},
  "あおい追撃": {fx:{followUp:1}, note:"味方が攻撃した敵が隣にいれば追撃する"},
  "ぴんくの援護": {fx:{followUp:1}, note:"味方が攻撃した敵が隣にいれば追撃する"},
@@ -300,7 +302,7 @@ const ABIL_SPECIAL = {
  "早く帰りたいのです": {fx:{lowHp:{th:0.95, stage:{spd:1}}}, note:"一度だけ、HPが減ると倍速になる"},
  "かるわざ": {fx:{lowHp:{th:0.5, stage:{spd:1}}}, note:"HP半分以下で一度だけすばやさ+1"},
  "こだいかっせい": {fx:{weatherCond:{w:"sun", statMul:{a:1.3,c:1.3}}}, note:"晴れのとき、こうげき・とくこう1.3倍"},
- "共鳴する音": {fx:{statMul:{a:1.6}, cantHit:"霊"}, note:"こうげき1.6倍。ただし霊タイプには攻撃が当たらない"},
+ "共鳴する音": {fx:{statMul:{a:2}, cantHit:"霊"}, note:"こうげき2倍。ただし霊タイプには攻撃が当たらない"},
  "W23は来ない": {fx:{statMul:{a:1.25,c:1.25}}, note:"こうげき・とくこう1.25倍(短期決戦の置換)"},
  "ここにはえいえんにいられない": {fx:{statMul:{a:1.25,c:1.25,s:1.2}}, note:"こうげき・とくこう1.25倍(短期決戦の置換)"},
  "最高のお菓子作り": {fx:{onEnter:{foeStatus:"burn"}}, note:"フロア開始時、部屋の敵をやけど状態にする"},
@@ -374,16 +376,16 @@ function abilText(fx){
   if (fx.delayed) o.push(`フロア開始から少しすると${fx.delayed.self?st(fx.delayed.self):"急所率アップ"}`);
   if (fx.summon) o.push(`${fx.summon.th>1?"フロア開始時":`HP${Math.round(fx.summon.th*100)}%以下で`}${fx.summon.group||fx.summon.faction}の仲間を呼ぶ(フロアに1回)`);
   if (fx.lowHp) o.push(`HP${Math.round(fx.lowHp.th*100)}%以下で${fx.lowHp.pow?`${fx.lowHp.types?fx.lowHp.types.join("")+"技":"技"}の威力${fx.lowHp.pow}倍`:""}${fx.lowHp.stage?"一度だけ"+st(fx.lowHp.stage):""}`);
-  if (fx.untilHit) o.push(`攻撃を${fx.untilHit.hits}回受けるまで攻撃力${fx.untilHit.m}倍`);
-  if (fx.hpAbove) o.push("HP半分以上でとくこう1.8倍");
-  if (fx.revenge) o.push("攻撃を受けた直後の技の威力1.5倍");
+  if (fx.untilHit) o.push(`攻撃を${fx.untilHit.hits}回受けるまで${fx.untilHit.cat==="特殊"?"特殊技":"攻撃"}の威力${fx.untilHit.m}倍`);
+  if (fx.hpAbove) o.push(`HP半分以上でとくこう${fx.hpAbove.c}倍`);
+  if (fx.revenge) o.push(`${fx.revengeTypes?fx.revengeTypes.join("")+"技を":"攻撃を"}受けた直後の技の威力${fx.revenge}倍`);
   if (fx.onEnter){ const e = fx.onEnter, p = [];
     if (e.self) p.push("自分の"+st(e.self)); if (e.allies) p.push("仲間の"+st(e.allies)); if (e.foes) p.push("部屋の敵の"+st(e.foes));
     if (e.shield) p.push("シールドを張る"); if (e.weather) p.push(`天気を${WEATHER_NAME[e.weather]}に`);
     if (e.foeStatus) p.push(`部屋の敵を${STATUS_NAME[e.foeStatus]}に`); if (e.foeStatus1) p.push(`近くの敵1体を${STATUS_NAME[e.foeStatus1]}に`);
     if (e.foeDmg) p.push("部屋の敵にダメージ"); if (e.selfStatus) p.push("少し固まる");
     if (p.length) o.push("フロア開始時: "+p.join("、")); }
-  if (fx.weatherCond){ const w = fx.weatherCond; o.push(`${WEATHER_NAME[w.w]}のとき${w.spd?"倍速":""}${w.statMul?Object.entries(w.statMul).map(([k,v])=>`${sm[k]}${v}倍`).join("・"):""}${w.eva?"回避率アップ":""}${w.regen?"HP回復":""}${w.cure?"状態異常回復":""}`); }
+  if (fx.weatherCond){ const w = fx.weatherCond; o.push(`${WEATHER_NAME[w.w]}のとき${w.spd?"倍速":""}${w.statMul?Object.entries(w.statMul).map(([k,v])=>`${sm[k]}${v}倍`).join("・"):""}${w.eva?"敵の命中率0.8倍":""}${w.regen?"HP回復":""}${w.cure?"状態異常回復":""}`); }
   if (fx.weatherCtrl) o.push("フロア開始時、自分に有利な天気にする");
   if (fx.noImmune) o.push("タイプ相性で無効にされない");
   if (fx.ignoreStages) o.push("相手の能力変化を無視");
