@@ -6,18 +6,18 @@
 <title>オリキャラ不思議のダンジョン</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=moon">
 </head>
 <body>
 <div id="bg3d"></div>
 <section id="title" class="screen">
-  <h1>オリキャラ<br>不思議のダンジョン</h1>
-  <p class="sub">ターン制ローグライク ・ 難易度 Lv1〜Lv6</p>
+  <h1><small>オリキャラ</small>不思議の<span>ダンジョン</span></h1>
+  <p class="sub">推しと歩く、ターン制ローグライク</p>
   <div id="title-buttons"></div>
 </section>
 
 <section id="oshi" class="screen" hidden>
-  <h2>推しキャラを選ぼう</h2>
+  <button onclick="titleScreen()">‹ タイトルへ</button><h2>推しキャラを選ぼう</h2>
   <p class="dim">最初から一緒に冒険する相棒です。他のキャラはダンジョンで仲間にできます。</p>
   <div id="oshi-grid"></div>
 </section>
@@ -99,6 +99,6 @@
 <script src="js/audio.js"></script>
 <script src="js/itemart.js"></script>
 <script src="js/render3d.js"></script>
-<script src="js/ui.js"></script>
+<script src="js/ui.js?v=moon"></script>
 </body>
 </html>

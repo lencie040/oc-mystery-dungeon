@@ -244,3 +244,53 @@ label{display:inline-block;margin:3px 10px 3px 0}
 #snd-btn.off{animation:sndPulse 1.6s ease-in-out infinite}
 @keyframes sndPulse{50%{box-shadow:0 0 0 6px rgba(255,210,80,.35)}}
 body[data-screen=game] #snd-btn{bottom:auto;top:116px;right:8px;width:34px;height:34px;font-size:16px}
+
+/* 月夜の遺跡 */
+:root{--bg:#091829;--panel:#102538;--panel2:#193548;--line:#406174;--dim:#becfda;--acc:#ffd581;--acc2:#76dfce}
+#title{isolation:isolate;background:#091829;padding:48px 52% 48px 5%;min-height:100svh}
+#title::before{content:"";position:absolute;inset:0 1% 0 41%;mask-image:linear-gradient(90deg,transparent,black 16% 84%,transparent);z-index:-1;background:center/contain no-repeat url(gate.svg)}
+#title::after{content:"";position:absolute;inset:19px;pointer-events:none;border:1px solid #edce803e;outline:1px solid #edce8024;outline-offset:5px}
+#title h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:min(6.9vw,90px);line-height:1.14;color:#fff4da;background:none;animation:none;filter:none}
+#title h1 small{display:block;font:700 .28em sans-serif;letter-spacing:.35em;color:#80dccb;margin-bottom:1em}
+#title h1 small::before,#title h1 small::after{content:" ─ ✦ ";color:#edc77d}
+#title h1 small::after{content:" ✦ ─"}
+#title h1 span{display:block;color:#ffd581}
+#title .sub{font-size:14px;letter-spacing:.12em;color:#c2dbdf}
+#title-buttons button{background:#122c3c;border:1px solid #416473;border-radius:7px;font-weight:700}
+#title-buttons button:first-child,button.primary,#town-tabs button.on{background:linear-gradient(120deg,#ffecab,#edb65f);color:#212634;border-color:#fff0bc;font-weight:800}
+#title-buttons button:first-child::before{content:"✦　"}
+#title-buttons button:first-child small{color:#413521}
+#title-buttons #t-import{background:none;border-color:transparent;box-shadow:none;color:#b6d4db;font-size:14px;text-decoration:underline;text-underline-offset:5px}
+#oshi,#town{background:#091b2be5}
+#oshi h2{color:var(--acc);margin-bottom:0}
+#oshi .filters,.townbar{padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:16px}
+#oshi .filters>*{min-height:42px;font-size:16px}
+#oshi .count{display:grid;place-items:center}
+.lucky{color:var(--acc)}
+#oshi .card,#modal .box,#hud-top,#side{background:linear-gradient(150deg,#193949,#0d2032)}
+#oshi .card{padding:16px 6px;gap:6px;overflow-wrap:anywhere}
+#oshi .av{box-shadow:0 0 0 4px #80dccb24}
+#town-tabs{display:grid;grid-template-columns:repeat(6,1fr);margin-bottom:18px}
+#town-tabs button{border-radius:7px;min-height:42px;padding:5px}
+.dcard{background:linear-gradient(115deg,#163447,#102235);padding:17px;gap:7px}
+.dcard::after{border-radius:0;transform:rotate(45deg);background:none;border:1px solid var(--c);outline:6px double var(--c);outline-offset:6px}
+.dcard.locked{opacity:.8;filter:none;border-left-color:var(--line)}
+.stars i:not(.got){background:#223c50;color:#cadbe2}
+#modal .box:has(#o-ok)>.row{position:sticky;bottom:-1px;background:#102638;padding:10px 0;border-top:1px solid var(--line)}
+.detail{overflow-x:auto}
+button:focus-visible{outline:3px solid #75ffdb;outline-offset:2px}
+@media(max-width:720px){
+ #title{padding:16px 26px 24px}
+ #title::before{position:static;width:100%;height:min(74vw,34svh);background-size:auto 119%}
+ #title::after{inset:10px}
+ #title h1{font-size:clamp(26px,9vw,50px)}
+ #title h1 small{font-size:14px;margin-bottom:10px}
+ #title h1 span{display:inline}
+ #title .sub{margin:6px 0 12px;font-size:12px}
+ #title-buttons button{padding:11px}
+ #town-tabs{grid-template-columns:repeat(3,1fr);font-size:14px}
+ #oshi .search{flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){
+ button,#modal .box{animation:none!important;transition:none!important}
+}

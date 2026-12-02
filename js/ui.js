@@ -27,7 +27,7 @@ function bgShow(){
 }
 // ================= タイトル =================
 function titleScreen(){
-  show("title"); bgShow(); SND.startBgm("title");
+  show("title"); if (R3D.mode) R3D.stop(); window.scrollTo(0,0); SND.startBgm("title");
   const has = !!loadSave(), run = loadRun();
   $("#title-buttons").innerHTML = `
     ${run ? `<button class="big primary" id="t-resume">冒険を再開する<small>${esc(DUNGEONS.find(d=>d.id===run.dg)?.name)} ${run.floor}F / ${DIFFS[run.diff].name}</small></button>` : ""}
@@ -36,7 +36,7 @@ function titleScreen(){
     <button class="big" id="t-import">セーブコードを読み込む</button>`;
   $("#t-resume") && ($("#t-resume").onclick = () => { RUN = run; enterDungeonScreen(); });
   $("#t-continue") && ($("#t-continue").onclick = () => townScreen());
-  $("#t-new").onclick = () => { if (has && !confirm("今のセーブデータは消えます。本当に最初から始めますか？\n(先にセーブコードを控えておくと安心です)")) return; clearRun(); oshiScreen(); };
+  $("#t-new").onclick = () => { if (has && !confirm("新しい相棒を確定すると今のセーブデータは消えます。本当に最初から始めますか？\n(先にセーブコードを控えておくと安心です)")) return; oshiScreen(); };
   $("#t-import").onclick = () => importDialog(() => titleScreen());
 }
 function importDialog(after){
@@ -52,16 +52,30 @@ function charGrid(container, list, onPick, opts={}){
   const render = () => {
     const q = (container.querySelector(".search")?.value || "").trim();
     const tf = container.querySelector(".tfilter")?.value || "";
-    const items = list.filter(c => (!q || c.name.includes(q) || c.kana.includes(q) || c.id.includes(q) || (c.group||"").includes(q)) && (!tf || c.types.includes(tf)));
+    const normalize = value => String(value || "").normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g, k => String.fromCharCode(k.charCodeAt(0)-96));
+    const term = normalize(q);
+    const items = list.filter(c => (!tf || c.types.includes(tf)) &&
+      (!term || [c.name,c.kana,c.id,c.group].some(v => normalize(v).includes(term))));
+    const order = container.querySelector(".order")?.value;
+    if (order === "name") items.sort((a,b)=>a.kana.localeCompare(b.kana,"ja"));
+    if (order === "stats") {
+      const total = c => c.st.reduce((a,b)=>a+b,0);
+      items.sort((a,b)=>total(b)-total(a));
+    }
+    const lucky = container.querySelector(".lucky");
+    if (lucky) {
+      lucky.disabled = !items.length;
+      lucky.onclick = () => onPick(items[Math.floor(Math.random()*items.length)]);
+    }
     container.querySelector(".grid").innerHTML = items.slice(0, opts.limit||600).map(c => `
       <button class="card ${opts.mark&&opts.mark(c)||""}" data-id="${c.id}">${avatarHTML(c.id,48)}
         <span class="cn">${esc(c.name)}</span><span class="ct">${typeBadges(c.types)}</span>
         <span class="cs">合計${c.st.reduce((a,b)=>a+b,0)}</span></button>`).join("") || `<p class="dim">見つかりません</p>`;
     container.querySelector(".count").textContent = `${items.length}体`;
   };
-  container.innerHTML = `<div class="filters"><input class="search" placeholder="名前・読み・番号・族で検索"><select class="tfilter"><option value="">全タイプ</option>${TYPES.map(t=>`<option>${t}</option>`).join("")}</select><span class="count dim"></span></div><div class="grid"></div>`;
+  container.innerHTML = `<div class="filters"><input type="search" aria-label="キャラ検索" class="search" placeholder="名前・読み・番号・族で検索"><select aria-label="タイプ" class="tfilter"><option value="">全タイプ</option>${TYPES.map(t=>`<option>${t}</option>`).join("")}</select>${container.id==="oshi-grid" ? '<select class="order" aria-label="並べ替え"><option>標準順</option><option value="name">読み順</option><option value="stats">能力合計順</option></select><button class="lucky">✦ おまかせ</button>' : ""}<span aria-live="polite" class="count dim"></span></div><div class="grid"></div>`;
   container.querySelector(".search").oninput = render;
-  container.querySelector(".tfilter").onchange = render;
+  container.querySelector(".filters").onchange = e => { if (e.target.matches("select")) render(); };
   container.querySelector(".grid").onclick = e => { const b = e.target.closest(".card"); if (b) onPick(CHARS[b.dataset.id]); };
   render();
 }
@@ -97,7 +111,7 @@ function oshiScreen(){
     modal(`${charDetailHTML(c)}<p>このキャラを<b>推し</b>にしますか？ 推しは最初から仲間にいて、いつでも冒険に連れて行けます。他のキャラはダンジョンで仲間にしよう。</p>
       <div class="row"><button class="primary" id="o-ok">${esc(c.name)}に決めた！</button><button id="o-x">選びなおす</button></div>`);
     $("#o-x").onclick = closeModal;
-    $("#o-ok").onclick = () => { SAVE = newSave(c.id); writeSave(); closeModal(); townScreen(); toast(`${c.name}と冒険を始めよう！`); };
+    $("#o-ok").onclick = () => { clearRun(); RUN = null; townTab = "dungeon"; window.scrollTo(0,0); SAVE = newSave(c.id); writeSave(); closeModal(); townScreen(); toast(`${c.name}と冒険を始めよう！`); };
   });
 }
 
