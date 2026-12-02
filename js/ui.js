@@ -400,13 +400,20 @@ function draw(){
     const i = y*m.W+x; if (!m.seen[i]) continue;
     const t = m.t[i], vis = inSight(L,x,y);
     const px = ox+x*TS, py = oy+y*TS;
-    if (t===T_WALL){ ctx.fillStyle = dg.wall; ctx.fillRect(px,py,TS,TS); ctx.fillStyle="rgba(0,0,0,.25)"; ctx.fillRect(px,py+TS-4,TS,4); }
-    else if (t===T_WATER){ ctx.fillStyle = "#3a78c8"; ctx.fillRect(px,py,TS,TS); ctx.strokeStyle="rgba(255,255,255,.3)"; ctx.beginPath(); ctx.moveTo(px+4,py+TS/2); ctx.quadraticCurveTo(px+TS/4,py+TS/2-4,px+TS/2,py+TS/2); ctx.quadraticCurveTo(px+TS*3/4,py+TS/2+4,px+TS-4,py+TS/2); ctx.stroke(); }
-    else { ctx.fillStyle = dg.color; ctx.fillRect(px,py,TS,TS); ctx.strokeStyle = "rgba(0,0,0,.07)"; ctx.strokeRect(px+.5,py+.5,TS-1,TS-1); }
+    const theme=THEMES[dg.id] || THEMES.beach;
+    if(t===T_WALL){
+      ctx.drawImage(R3D.tile(...theme.wall),px,py,TS,TS);
+      ctx.drawImage(R3D.tile(theme.wall[0],theme.top),px,py,TS,Math.round(TS*.78));
+    }else{
+      const tile=t===T_WATER?R3D.tile("water",theme.water):R3D.tile(...theme.floor);
+      ctx.drawImage(tile,px,py,TS,TS);
+      ctx.fillStyle="rgba(13,26,47,"+((x*37 ^ y*53)&7)*.012+")";ctx.fillRect(px,py,TS,TS);
+      if(m.t[i-m.W]===T_WALL){ctx.fillStyle="#14234336";ctx.fillRect(px,py,TS,TS*.16);}
+    }
     if (!vis){ ctx.fillStyle = "rgba(0,0,10,.45)"; ctx.fillRect(px,py,TS,TS); }
   }
   // 階段
-  if (m.seen[R.stairs.y*m.W+R.stairs.x] || m.stairsKnown){ const px=ox+R.stairs.x*TS, py=oy+R.stairs.y*TS; ctx.fillStyle="#3b2a6a"; ctx.fillRect(px+2,py+2,TS-4,TS-4); ctx.fillStyle="#fff"; ctx.font=`bold ${TS*0.55}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText("▼", px+TS/2, py+TS/2+1); }
+  if (m.seen[R.stairs.y*m.W+R.stairs.x] || m.stairsKnown){ const px=ox+R.stairs.x*TS, py=oy+R.stairs.y*TS; ctx.fillStyle="#103a52"; ctx.fillRect(px+2,py+2,TS-4,TS-4); ctx.strokeStyle="#ffda81";ctx.strokeRect(px+3,py+3,TS-6,TS-6);ctx.fillStyle="#84e8dc"; ctx.font=`bold ${TS*0.55}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText("▼", px+TS/2, py+TS/2+1); }
   // ワナ
   for (const t of R.traps){ if (!t.vis || !m.seen[t.y*m.W+t.x]) continue; const px=ox+t.x*TS, py=oy+t.y*TS; ctx.fillStyle = TRAPS[t.k].color; ctx.beginPath(); ctx.moveTo(px+TS/2,py+5); ctx.lineTo(px+TS-5,py+TS/2); ctx.lineTo(px+TS/2,py+TS-5); ctx.lineTo(px+5,py+TS/2); ctx.fill(); ctx.strokeStyle="#000"; ctx.stroke(); }
   // 道具
@@ -433,7 +440,7 @@ function drawUnit(u, px, py){
   ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle = col; ctx.fill();
   const im = charImg(u.cid);
   if (im){ ctx.save(); ctx.clip(); const s = r*2; const ar = im.naturalWidth/im.naturalHeight; ctx.drawImage(im, cx - s*Math.max(1,ar)/2, cy - s*Math.max(1,1/ar)/2, s*Math.max(1,ar), s*Math.max(1,1/ar)); ctx.restore(); }
-  else { ctx.fillStyle = textOn(col); ctx.font = `bold ${TS*0.42}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(c.kanji, cx, cy+1); }
+  else { ctx.fillStyle = textOn(col); ctx.font = `bold ${TS*0.42}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(c.kanji || c.name.slice(0,1), cx, cy+1, r*1.6); }
   ctx.lineWidth = 2.5; ctx.strokeStyle = ring; ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.stroke();
   // 向き
   const [dx,dy] = DIRS[u.dir]; const a = Math.atan2(dy,dx);
