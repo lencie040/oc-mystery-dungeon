@@ -99,6 +99,12 @@ const R3D = {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep,rep);
     return this.texCache[key] = t;
   },
+  itemTex(key){
+    const ck = "item:"+key;
+    if (this.texCache[ck]) return this.texCache[ck];
+    const t = new THREE.CanvasTexture(ItemArt.canvas(key, 128)); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    return this.texCache[ck] = t;
+  },
   emojiTex(ch, size=96){
     const key = "emoji"+ch;
     if (this.texCache[key]) return this.texCache[key];
@@ -432,14 +438,15 @@ const R3D = {
       keep.add(it);
       let o = this.itemObjs.get(it);
       if (!o){
-        const icon = it.id==="gold" ? "💰" : (RUN && !isIdentified(it.id)) ? (ITEMS[it.id].cat==="orb"?"🔮":"🌰") : ITEMS[it.id].icon;
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({map:this.emojiTex(icon), transparent:true}));
-        s.scale.set(0.55,0.55,1);
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({transparent:true}));
+        s.scale.set(0.72,0.72,1);
         const sh = new THREE.Mesh(new THREE.CircleGeometry(0.18,16).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:"#000", transparent:true, opacity:0.25, depthWrite:false}));
         sh.position.y = 0.012;
         const g = new THREE.Group(); g.add(s, sh); g.userData.sprite = s; g.position.set(it.x,0,it.y);
         this.world.add(g); o = g; this.itemObjs.set(it, g);
       }
+      const k = ItemArt.key(it.id);
+      if (o.userData.art!==k){ o.userData.art = k; o.userData.sprite.material.map = this.itemTex(k); o.userData.sprite.material.needsUpdate = true; }
       o.position.set(it.x,0,it.y);
       o.visible = visFn(it);
     }
@@ -482,7 +489,7 @@ const R3D = {
     this.fx.push({obj:mesh, life, t0:performance.now(), upd:k=>{ m.opacity = 0.55*(1-k); mesh.scale.set(1+k*0.3,1,1+k*0.3); mesh.rotation.y += 0.05; }});
   },
   projectile(from, to, color, life=180, sprite){
-    const obj = sprite ? new THREE.Sprite(new THREE.SpriteMaterial({map:this.emojiTex(sprite), transparent:true})) : new THREE.Mesh(new THREE.SphereGeometry(0.13,10,8), new THREE.MeshBasicMaterial({color}));
+    const obj = sprite ? new THREE.Sprite(new THREE.SpriteMaterial({map:this.itemTex(sprite), transparent:true})) : new THREE.Mesh(new THREE.SphereGeometry(0.13,10,8), new THREE.MeshBasicMaterial({color}));
     if (sprite) obj.scale.set(0.45,0.45,1);
     this.fxGroup.add(obj);
     const glow = new THREE.PointLight(color, 1.2, 2.5); if (!sprite) obj.add(glow);
@@ -552,7 +559,7 @@ const R3D = {
       else if (mv.range==="S"||mv.range==="T"){ this.column(u.x, u.y, col, 700); }
       for (const [x,y] of tiles) if (unitAt(x,y) && unitAt(x,y)!==u) this.burst(x, y, col, 14, 0.6);
       if (mv.cat==="虚空"){ for (const [x,y] of tiles) if (unitAt(x,y)) this.ringFx(x,y,"#9a6aff",1.2,500); }
-    } else if (e.type==="throw"){ this.projectile(e.from, e.to, "#fff", 220, e.icon); }
+    } else if (e.type==="throw"){ this.projectile(e.from, e.to, "#fff", 220, e.art); }
     else if (e.type==="shake"){ this.shake(500, 0.35); }
     else if (e.type==="abil"){ const o = this.units.get(e.u.uid); if (o){ this.popText(o.x, o.y, "✦"+e.name, "#ffe9a0", false, "abil"); this.ringFx(o.x, o.y, "#ffd860", 1.2, 450); } }
     else if (e.type==="summon"){ this.column(e.u.x, e.u.y, "#a0ffd0", 900); this.burst(e.u.x, e.u.y, "#a0ffd0", 20, 0.3, 0.7); }

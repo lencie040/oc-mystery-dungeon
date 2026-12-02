@@ -1015,7 +1015,7 @@ function throwItem(idx){
   let x=L.x, y=L.y, hit=null;
   for (let i=0;i<10;i++){ if (dx&&dy&&(tileAt(x+dx,y)===T_WALL||tileAt(x,y+dy)===T_WALL)) break; const nx=x+dx, ny=y+dy; if (tileAt(nx,ny)===T_WALL) break; x=nx; y=ny; const u = unitAt(x,y); if (u && u!==L){ hit=u; break; } }
   log(`${itemName(id)}を投げた！`);
-  UIH.onEvent({type:"throw", from:[L.x,L.y], to:[x,y], icon:it.icon});
+  UIH.onEvent({type:"throw", from:[L.x,L.y], to:[x,y], art:ItemArt.key(id)});
   if (!hit){ if (it.cat!=="throw" || true){ const p = (tileAt(x,y)===T_FLOOR && !R.items.some(i=>i.x===x&&i.y===y)) ? [x,y] : freeNear(x,y); if (p) R.items.push({x:p[0],y:p[1],id, ...(it.stack?{n:1}:{})}); } playerDone(); return; }
   if (it.cat==="throw"){ if (chance(90)){ const d = it.power + Math.floor(L.lv/2); log(`${unitName(hit)}に${d}のダメージ！`); hpChange(hit,-d,L); } else log("外れた！","dim"); }
   else if (it.cat==="seed"){

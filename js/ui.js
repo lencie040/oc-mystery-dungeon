@@ -141,7 +141,7 @@ function prepScreen(dg){
       <li>仲間の登録: ${st.diff<=3?"仲間にした瞬間":"クリアまたは脱出したとき"}</li></ul></div>
       <h4>リーダー</h4><div class="pick-row" id="p-leader">${avatarHTML(st.leader,40)} <b>${esc(CHARS[st.leader].name)}</b> <button class="small" id="p-chl">変更</button></div>
       ${D.maxParty>1?`<h4>パートナー (${st.partners.length}/${D.maxParty-1})</h4><div class="pick-row">${st.partners.map(id=>`<span class="chip" data-id="${id}">${avatarHTML(id,28)}${esc(CHARS[id].name)} ✕</span>`).join("")} <button class="small" id="p-add" ${st.partners.length>=D.maxParty-1?"disabled":""}>追加</button></div>`:""}
-      ${D.bring?`<h4>持ち込む道具 (${bringN}/${D.bag})</h4><div class="bring">${Object.entries(SAVE.storage).filter(([,n])=>n>0).map(([id,n])=>`<div class="bi"><span>${ITEMS[id].icon} ${ITEMS[id].name}</span><span class="dim">倉庫${n}</span><button class="small" data-m="${id}">−</button><b>${st.bring[id]||0}</b><button class="small" data-p="${id}">＋</button></div>`).join("") || '<p class="dim">倉庫は空です</p>'}</div>`:""}
+      ${D.bring?`<h4>持ち込む道具 (${bringN}/${D.bag})</h4><div class="bring">${Object.entries(SAVE.storage).filter(([,n])=>n>0).map(([id,n])=>`<div class="bi"><span>${ItemArt.img(id,true)} ${ITEMS[id].name}</span><span class="dim">倉庫${n}</span><button class="small" data-m="${id}">−</button><b>${st.bring[id]||0}</b><button class="small" data-p="${id}">＋</button></div>`).join("") || '<p class="dim">倉庫は空です</p>'}</div>`:""}
       ${D.startItems && Object.keys(D.startItems).length ? `<p class="dim">この難易度ではおまけで ${Object.entries(D.startItems).map(([k,n])=>ITEMS[k].name+"×"+n).join("、")} を持って出発します。</p>`:""}
       <div class="row"><button class="primary big" id="p-go">出発！</button><button id="p-x">もどる</button></div>`);
     document.querySelectorAll(".diff").forEach(b => b.onclick = () => { st.diff = +b.dataset.l; render(); });
@@ -167,10 +167,10 @@ function tabParty(body){
 }
 function tabStorage(body){
   const e = Object.entries(SAVE.storage).filter(([,n])=>n>0);
-  body.innerHTML = `<h3>倉庫</h3>${e.length?`<table class="items">${e.map(([id,n])=>`<tr><td>${ITEMS[id].icon}</td><td>${ITEMS[id].name}</td><td>×${n}</td><td class="dim">${ITEMS[id].desc}</td></tr>`).join("")}</table>`:'<p class="dim">空っぽです。ダンジョンで拾った道具はクリアすると倉庫に入ります。</p>'}`;
+  body.innerHTML = `<h3>倉庫</h3>${e.length?`<table class="items">${e.map(([id,n])=>`<tr><td>${ItemArt.img(id,true)}</td><td>${ITEMS[id].name}</td><td>×${n}</td><td class="dim">${ITEMS[id].desc}</td></tr>`).join("")}</table>`:'<p class="dim">空っぽです。ダンジョンで拾った道具はクリアすると倉庫に入ります。</p>'}`;
 }
 function tabShop(body){
-  body.innerHTML = `<h3>道具屋</h3><p class="dim">所持金 ${SAVE.gold}G</p><table class="items">${SHOP_ITEMS.map(id=>`<tr><td>${ITEMS[id].icon}</td><td>${ITEMS[id].name}</td><td>${ITEMS[id].price}G</td><td class="dim">${ITEMS[id].desc}</td><td>倉庫${SAVE.storage[id]||0}</td><td><button class="small" data-b="${id}">買う</button> <button class="small" data-s="${id}" ${SAVE.storage[id]?"":"disabled"}>売る</button></td></tr>`).join("")}</table>`;
+  body.innerHTML = `<h3>道具屋</h3><p class="dim">所持金 ${SAVE.gold}G</p><table class="items">${SHOP_ITEMS.map(id=>`<tr><td>${ItemArt.img(id,true)}</td><td>${ITEMS[id].name}</td><td>${ITEMS[id].price}G</td><td class="dim">${ITEMS[id].desc}</td><td>倉庫${SAVE.storage[id]||0}</td><td><button class="small" data-b="${id}">買う</button> <button class="small" data-s="${id}" ${SAVE.storage[id]?"":"disabled"}>売る</button></td></tr>`).join("")}</table>`;
   body.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { const id = b.dataset.b; if (SAVE.gold < ITEMS[id].price) return toast("お金が足りない"); SAVE.gold -= ITEMS[id].price; SAVE.storage[id] = (SAVE.storage[id]||0)+1; writeSave(); townScreen(); });
   body.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { const id = b.dataset.s; if (!SAVE.storage[id]) return; SAVE.storage[id]--; SAVE.gold += Math.floor(ITEMS[id].price/2); writeSave(); townScreen(); });
 }
@@ -397,7 +397,7 @@ function draw(){
   for (const t of R.traps){ if (!t.vis || !m.seen[t.y*m.W+t.x]) continue; const px=ox+t.x*TS, py=oy+t.y*TS; ctx.fillStyle = TRAPS[t.k].color; ctx.beginPath(); ctx.moveTo(px+TS/2,py+5); ctx.lineTo(px+TS-5,py+TS/2); ctx.lineTo(px+TS/2,py+TS-5); ctx.lineTo(px+5,py+TS/2); ctx.fill(); ctx.strokeStyle="#000"; ctx.stroke(); }
   // 道具
   ctx.font = `${TS*0.6}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle";
-  for (const it of R.items){ if (!(inSight(L,it.x,it.y) || (R.itemsKnown))) continue; if (!m.seen[it.y*m.W+it.x] && !R.itemsKnown) continue; ctx.fillText(it.id==="gold"?"💰":ITEMS[it.id].icon, ox+it.x*TS+TS/2, oy+it.y*TS+TS/2+1); }
+  for (const it of R.items){ if (!(inSight(L,it.x,it.y) || (R.itemsKnown))) continue; if (!m.seen[it.y*m.W+it.x] && !R.itemsKnown) continue; ctx.drawImage(ItemArt.canvas(ItemArt.key(it.id), 64), ox+it.x*TS+TS*0.1, oy+it.y*TS+TS*0.1, TS*0.8, TS*0.8); }
   // プレビュー
   if (preview){ for (const [x,y] of preview.tiles){ ctx.fillStyle = "rgba(255,230,80,.35)"; ctx.fillRect(ox+x*TS,oy+y*TS,TS,TS); } for (const t of preview.targets){ ctx.strokeStyle="#ff3"; ctx.lineWidth=3; ctx.strokeRect(ox+t.x*TS+1,oy+t.y*TS+1,TS-2,TS-2); ctx.lineWidth=1; } }
   if (dangerTiles){ ctx.fillStyle = `rgba(255,40,40,${0.3+Math.sin(performance.now()/150)*0.12})`; for (const [x,y] of dangerTiles) ctx.fillRect(ox+x*TS,oy+y*TS,TS,TS); requestAnimationFrame(draw); }
@@ -532,7 +532,7 @@ function itemMenu(){
   if (!R.bag.length){ toast("バッグは空っぽ"); return; }
   const render = () => {
     modal(`<h3>道具 <small class="dim">${R.bag.length}/${DIFFS[R.diff].bag}</small> <button class="small" id="it-sort">整理</button></h3>
-      <div class="ilist">${R.bag.map((b,i)=>`<button class="it" data-i="${i}">${isIdentified(b.id)?ITEMS[b.id].icon:"❔"} ${esc(itemName(b.id))}${b.n?` ×${b.n}`:""}</button>`).join("")}</div>
+      <div class="ilist">${R.bag.map((b,i)=>`<button class="it" data-i="${i}">${ItemArt.img(b.id)} ${esc(itemName(b.id))}${b.n?` ×${b.n}`:""}</button>`).join("")}</div>
       <div class="row"><button id="it-x">閉じる</button></div>`, true);
     $("#it-x").onclick = closeModal;
     $("#it-sort").onclick = () => { const order = Object.keys(ITEMS); R.bag.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)); render(); };
@@ -555,7 +555,7 @@ function itemActions(i){
   const under = R.items.find(x=>x.x===L.x&&x.y===L.y) || R.traps.find(t=>t.x===L.x&&t.y===L.y) || (R.stairs.x===L.x&&R.stairs.y===L.y);
   opts.push(["足元に置く", () => { if (under){ toast("ここには置けない"); return; } R.bag.splice(i,1); R.items.push({x:L.x,y:L.y,...b}); addLog(`${itemName(b.id)}を置いた。`); closeModal(); refresh(); }]);
   opts.push(["もどる", () => itemMenu()]);
-  menuModal(`${known?it.icon:"❔"} ${esc(itemName(b.id))}${b.n?` ×${b.n}`:""}<br><small class="dim">${known?esc(it.desc):"まだ正体が分からない。使うか投げると判明する。"}</small>`, opts);
+  menuModal(`${ItemArt.img(b.id,false,"iicon big")} ${esc(itemName(b.id))}${b.n?` ×${b.n}`:""}<br><small class="dim">${known?esc(it.desc):"まだ正体が分からない。使うか投げると判明する。"}</small>`, opts);
 }
 function footMenu(){
   const R = RUN, L = R.party[0];
@@ -563,7 +563,7 @@ function footMenu(){
   const tr = R.traps.find(t=>t.x===L.x&&t.y===L.y&&t.vis);
   const stairs = R.stairs.x===L.x&&R.stairs.y===L.y;
   if (stairs) return menuModal("階段がある。進む？", [["進む", ()=>{ closeModal(); nextFloor(); }], ["やめる", closeModal]]);
-  if (it) return menuModal(`足元: ${esc(itemLabel(it))}<br><small class="dim">${it.id!=="gold"&&isIdentified(it.id)?esc(ITEMS[it.id].desc):""}</small>`, [
+  if (it) return menuModal(`${ItemArt.img(it.id,false,"iicon big")} 足元: ${esc(itemLabel(it))}<br><small class="dim">${it.id!=="gold"&&isIdentified(it.id)?esc(ITEMS[it.id].desc):""}</small>`, [
     ["拾う", () => { closeModal(); if (pickUp()) playerDone(); after(); }],
     ...(R.bag.length ? [["バッグの道具と交換", () => { menuModal("どれと交換？", R.bag.map((b,j)=>[esc(itemName(b.id)), () => { const tmp = R.bag[j]; R.bag[j] = {id:it.id, ...(it.n?{n:it.n}:{})}; R.items.splice(R.items.indexOf(it),1); R.items.push({x:L.x,y:L.y,...tmp}); addLog(`${itemName(tmp.id)}と${itemName(it.id)}を交換した。`); closeModal(); playerDone(); after(); }]).concat([["やめる", closeModal]])); }]] : []),
     ["やめる", closeModal]]);
