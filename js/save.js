@@ -14,7 +14,24 @@ function loadSave(){
 function writeSave(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVE)); } catch(e){} }
 function addToRoster(cid){ if (!SAVE.roster.includes(cid)) { SAVE.roster.push(cid); writeSave(); } }
 function saveRun(){ try { if (RUN) localStorage.setItem(RUN_KEY, JSON.stringify(RUN)); } catch(e){} }
-function loadRun(){ try { const s = localStorage.getItem(RUN_KEY); return s ? JSON.parse(s) : null; } catch(e){ return null; } }
+// JSONではpartyとunitsの共有参照が失われる。戦闘側のHPと生存状態を採用。
+function restoreParty(run){
+  const members = new Map(run.units.filter(u=>u.side==="party" && !u.temp).map(u=>[u.uid,u]));
+  run.party = run.party.map((saved,i)=>{
+    const unit = members.get(saved.uid);
+    if (i===0 && (!unit || unit.hp<=0)){
+      // 旧版では倒れたリーダーがunitsから取り除かれることがあった。
+      const leader = unit || saved;
+      leader.hp = 0;
+      if (!run.over) run.over = "faint";
+      return leader;
+    }
+    return unit && unit.hp>0 ? unit : null;
+  }).filter(Boolean);
+  delete run.finishing; // 結果画面のタイマーは再読み込みで消える
+  return run;
+}
+function loadRun(){ try { const s = localStorage.getItem(RUN_KEY); return s ? restoreParty(JSON.parse(s)) : null; } catch(e){ return null; } }
 function clearRun(){ try { localStorage.removeItem(RUN_KEY); } catch(e){} }
 
 function b64e(str){ const u = new TextEncoder().encode(str); let s = ""; for (let i=0;i<u.length;i+=8192) s += String.fromCharCode.apply(null, u.subarray(i,i+8192)); return btoa(s).replace(/=+$/,""); }

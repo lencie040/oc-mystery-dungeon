@@ -34,7 +34,10 @@ function titleScreen(){
     ${has ? `<button class="big ${run?"":"primary"}" id="t-continue">拠点から続ける</button>` : ""}
     <button class="big" id="t-new">${has?"最初から始める":"はじめる"}</button>
     <button class="big" id="t-import">セーブコードを読み込む</button>`;
-  $("#t-resume") && ($("#t-resume").onclick = () => { RUN = run; enterDungeonScreen(); });
+  $("#t-resume") && ($("#t-resume").onclick = () => {
+    if (run.over==="faint" && !confirm("リーダーはすでに倒れています。この難易度の敗北ペナルティを適用して冒険を終了しますか？")) return;
+    RUN = run; enterDungeonScreen();
+  });
   $("#t-continue") && ($("#t-continue").onclick = () => townScreen());
   $("#t-new").onclick = () => { if (has && !confirm("新しい相棒を確定すると今のセーブデータは消えます。本当に最初から始めますか？\n(先にセーブコードを控えておくと安心です)")) return; oshiScreen(); };
   $("#t-import").onclick = () => importDialog(() => titleScreen());
@@ -723,6 +726,7 @@ document.addEventListener("keydown", e => {
   held.add(e.key); if (e.code && NUMPAD[e.code]!==undefined) held.add(e.code);
   if ($("#game").hidden) return;
   if (isModalOpen()){
+    if (e.key==="Escape" && RUN?.over){ e.preventDefault(); return; }
     if (e.key==="Escape"){ closeModal(); draw(); refresh(); e.preventDefault(); return; }
     if (modalKeys && modalKeys(e)) { e.preventDefault(); return; }
     if (e.key==="Enter" && document.activeElement?.tagName==="BUTTON" && !e.isTrusted){ document.activeElement.click(); return; }
