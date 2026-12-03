@@ -87,9 +87,13 @@ function genFloor(){
   const r = Math.random();
   if (fl>1 && r < D.maze) kind = "maze";
   else if (fl>2 && r < D.maze + 0.06) kind = "big";
+  if(kind==="normal" && fl>1 && chance(40)){
+    kind=pick(D.mhChance && fl>2 ? Object.keys(FLOOR_NAMES) : ["line","cross","ring"]);
+  }
   const dark = fl>1 && Math.random() < D.dark;
   const set = (x,y,v) => { if (x>0&&y>0&&x<W-1&&y<H-1) t[y*W+x] = v; };
-  if (kind === "big"){
+  if(FLOOR_NAMES[kind]) carveLayout(kind,rooms,set);
+  else if (kind === "big"){
     const rm = {x:3,y:3,w:W-6,h:H-6,id:0}; rooms.push(rm);
   } else {
     const cols = kind==="maze" ? 5 : 4, rows = kind==="maze" ? 3 : 3;
@@ -185,6 +189,8 @@ function genFloor(){
     const cand = rooms.filter(rm => !(lead.x>=rm.x&&lead.x<rm.x+rm.w&&lead.y>=rm.y&&lead.y<rm.y+rm.h) && rm.w*rm.h>=16);
     if (cand.length) R.mh = pick(cand).id;
   }
+  if(kind==="split") R.mh=1-roomAt(lead.x,lead.y);
+  placeSites();
   if (D.autoMapStairs) map.stairsKnown = true;
   R.floorReady = true;
   for (const u of [...R.units]) onEnterAbility(u, true);
@@ -804,6 +810,11 @@ function basicAttack(u){
   u.af.acted = true;
   const [dx,dy] = DIRS[u.dir];
   const t = unitAt(u.x+dx, u.y+dy);
+  const hidden = siteAt(u.x+dx,u.y+dy);
+  if(u===RUN.party[0] && hidden?.hidden){
+    hidden.hidden=false;
+    log("隠し階段を見つけた！","good");
+  }
   const allOut = u.moves.length && u.moves.every(m=>m.pp<=0);
   const mv = BASIC_ATTACK;
   UIH.onEvent({type:"move", u, mv, tiles:[[u.x+dx,u.y+dy]]});
@@ -913,6 +924,8 @@ function afterStep(opts={}){
   // ワナ
   const tr = R.traps.find(t=>t.x===L.x&&t.y===L.y);
   if (tr && !opts.noTrap) triggerTrap(tr);
+  const site=siteAt(L.x,L.y);
+  if(site && !R.over) stepOnSite(site);
   if (L.x===R.stairs.x && L.y===R.stairs.y && !opts.noStairs) UIH.ask({type:"stairs"});
 }
 function pickUp(){
@@ -929,6 +942,7 @@ function triggerTrap(tr){
   tr.vis = true;
   log(`${TRAPS[tr.k].name}を踏んだ！`,"warn");
   switch (tr.k){
+    default: eventTrap(tr); break;
     case "poison": inflict(L,"psn"); break;
     case "sleep": inflict(L,"sleep"); break;
     case "warp": warpUnit(L); break;
@@ -940,7 +954,7 @@ function triggerTrap(tr){
     case "pit": log("下の階に落ちた！"); hpChange(L,-Math.max(1,Math.floor(L.maxhp*0.1))); if (!R.over) UIH.onEvent({type:"nextfloor"}); break;
     case "spin": inflict(L,"conf"); break;
   }
-  if (R.diff<=2 && Math.random()<0.5){ R.traps.splice(R.traps.indexOf(tr),1); }
+  if (R.diff<=2 && R.traps.includes(tr) && Math.random()<0.5){ R.traps.splice(R.traps.indexOf(tr),1); }
 }
 function warpUnit(u){
   const R = RUN;

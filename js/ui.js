@@ -293,6 +293,7 @@ function enterDungeonScreen(fresh){
 function floorBanner(){
   const dg = DUNGEONS.find(d=>d.id===RUN.dg), m = RUN.map;
   const b = $("#banner"); b.innerHTML = `<b>${esc(dg.name)}</b><br>${RUN.floor}F${m.kind==="maze"?"<small>迷路の階</small>":m.kind==="big"?"<small>大部屋</small>":""}${m.dark?"<small>暗い階</small>":""}${m.kind==="boss"?`<small>${RUN.boss?.mid?"中ボスの間":"ボスの間"}</small>`:""}`;
+  if(FLOOR_NAMES[m.kind]) b.innerHTML+="<small>"+FLOOR_NAMES[m.kind]+"</small>";
   b.classList.add("on"); setTimeout(()=>b.classList.remove("on"), 1300);
   const last = RUN.logs[RUN.logs.length-1]; if (!last || last[0]!==`―― ${RUN.floor}F ――`) addLog(`―― ${RUN.floor}F ――`, "floor");
 }
@@ -347,6 +348,11 @@ function refresh(){
 function processAsk(){
   if (isModalOpen() || !askQ.length) return;
   const a = askQ.shift();
+  if(a.type==="site"){
+    if(siteAt(RUN.party[0].x,RUN.party[0].y)===a.site) openSite(a.site);
+    else processAsk();
+    return;
+  }
   if (a.type==="fall"){ nextFloor(); return; }
   if (a.type==="stairs"){
     if (!SAVE.settings.stairsConfirm){ nextFloor(); return; }
@@ -418,6 +424,10 @@ function draw(){
   // 階段
   if (m.seen[R.stairs.y*m.W+R.stairs.x] || m.stairsKnown){ const px=ox+R.stairs.x*TS, py=oy+R.stairs.y*TS; ctx.fillStyle="#103a52"; ctx.fillRect(px+2,py+2,TS-4,TS-4); ctx.strokeStyle="#ffda81";ctx.strokeRect(px+3,py+3,TS-6,TS-6);ctx.fillStyle="#84e8dc"; ctx.font=`bold ${TS*0.55}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText("▼", px+TS/2, py+TS/2+1); }
   // ワナ
+  for(const site of m.sites||[]){
+    if(!site.hidden && m.seen[site.y*m.W+site.x])
+      ctx.drawImage(siteImage(site.kind),ox+site.x*TS,oy+site.y*TS,TS,TS);
+  }
   for (const t of R.traps){ if (!t.vis || !m.seen[t.y*m.W+t.x]) continue; const px=ox+t.x*TS, py=oy+t.y*TS; ctx.fillStyle = TRAPS[t.k].color; ctx.beginPath(); ctx.moveTo(px+TS/2,py+5); ctx.lineTo(px+TS-5,py+TS/2); ctx.lineTo(px+TS/2,py+TS-5); ctx.lineTo(px+5,py+TS/2); ctx.fill(); ctx.strokeStyle="#000"; ctx.stroke(); }
   // 道具
   ctx.font = `${TS*0.6}px sans-serif`; ctx.textAlign="center"; ctx.textBaseline="middle";
@@ -463,6 +473,11 @@ function drawMinimap(){
   for (let y=0;y<m.H;y++) for (let x=0;x<m.W;x++){ const i=y*m.W+x; if (!m.seen[i] || m.t[i]===T_WALL) continue; mmctx.fillStyle = m.t[i]===T_WATER?"#47c":"rgba(200,220,255,.55)"; mmctx.fillRect(x*s,y*s,s,s); }
   if (m.stairsKnown){ mmctx.fillStyle="#b6f"; mmctx.fillRect(R.stairs.x*s-1,R.stairs.y*s-1,s+2,s+2); }
   for (const it of R.items) if ((m.seen[it.y*m.W+it.x] && inSight(L,it.x,it.y)) || R.itemsKnown){ mmctx.fillStyle="#fd4"; mmctx.fillRect(it.x*s,it.y*s,s,s); }
+  for(const site of m.sites||[]){
+    if(site.hidden || !m.seen[site.y*m.W+site.x]) continue;
+    mmctx.fillStyle=SITES[site.kind].color;
+    mmctx.fillRect(site.x*s,site.y*s,s,s);
+  }
   for (const t of R.traps) if (t.vis && m.seen[t.y*m.W+t.x]){ mmctx.fillStyle="#f6c"; mmctx.fillRect(t.x*s,t.y*s,s,s); }
   for (const u of R.units){ if (u.side==="enemy" && !inSight(L,u.x,u.y)) continue; mmctx.fillStyle = u.side==="enemy"?"#f33":u===L?"#fff":"#3cf"; mmctx.fillRect(u.x*s-1,u.y*s-1,s+1,s+1); }
 }
@@ -576,7 +591,7 @@ function itemActions(i){
   if (verb && it.cat!=="orb" && R.party.length>1) opts.push(["仲間に使う", () => {
     menuModal("だれに？", R.party.slice(1).map(p=>[`${esc(unitName(p))} HP${p.hp}/${p.maxhp}`, () => { closeModal(); useItem(i, p); after(); }]).concat([["もどる", () => itemActions(i)]]));
   }]);
-  const under = R.items.find(x=>x.x===L.x&&x.y===L.y) || R.traps.find(t=>t.x===L.x&&t.y===L.y) || (R.stairs.x===L.x&&R.stairs.y===L.y);
+  const under = siteAt(L.x,L.y) || R.items.find(x=>x.x===L.x&&x.y===L.y) || R.traps.find(t=>t.x===L.x&&t.y===L.y) || (R.stairs.x===L.x&&R.stairs.y===L.y);
   opts.push(["足元に置く", () => { if (under){ toast("ここには置けない"); return; } R.bag.splice(i,1); R.items.push({x:L.x,y:L.y,...b}); addLog(`${itemName(b.id)}を置いた。`); closeModal(); refresh(); }]);
   opts.push(["もどる", () => itemMenu()]);
   menuModal(`${ItemArt.img(b.id,false,"iicon big")} ${esc(itemName(b.id))}${b.n?` ×${b.n}`:""}<br><small class="dim">${known?esc(it.desc):"まだ正体が分からない。使うか投げると判明する。"}</small>`, opts);
@@ -586,6 +601,11 @@ function footMenu(){
   const it = R.items.find(x=>x.x===L.x&&x.y===L.y);
   const tr = R.traps.find(t=>t.x===L.x&&t.y===L.y&&t.vis);
   const stairs = R.stairs.x===L.x&&R.stairs.y===L.y;
+  const site=siteAt(L.x,L.y);
+  if(site && !it){
+    if(site.kind==="wonder") return toast("ふしぎなゆか：踏むと能力の変化が元に戻る");
+    stepOnSite(site); after(); return;
+  }
   if (stairs) return menuModal("階段がある。進む？", [["進む", ()=>{ closeModal(); nextFloor(); }], ["やめる", closeModal]]);
   if (it) return menuModal(`${ItemArt.img(it.id,false,"iicon big")} 足元: ${esc(itemLabel(it))}<br><small class="dim">${it.id!=="gold"&&isIdentified(it.id)?esc(ITEMS[it.id].desc):""}</small>`, [
     ["拾う", () => { closeModal(); if (pickUp()) playerDone(); after(); }],

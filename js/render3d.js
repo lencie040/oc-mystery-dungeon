@@ -751,6 +751,21 @@ const R3D = {
       const th = THEMES[R.dg] || THEMES.beach;
       this.applyTheme(th);
       this.buildTerrain(m, th);
+      this.siteMeshes=(m.sites||[]).map(site=>{
+        const key="site-"+site.kind;
+        if(!this.texCache[key]){
+          const tex=new THREE.CanvasTexture(siteImage(site.kind));
+          tex.encoding=THREE.sRGBEncoding;
+          tex.magFilter=THREE.NearestFilter;
+          this.texCache[key]=tex;
+        }
+        const mat=new THREE.MeshBasicMaterial({map:this.texCache[key],alphaTest:.5});
+        const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.98,.98),mat);
+        mesh.rotation.x=-Math.PI/2;
+        mesh.position.set(site.x,.009,site.y);
+        this.world.add(mesh);
+        return {site,mesh};
+      });
       this.camTarget.set(L.x, 0, L.y);
       if (m.dark){ this.hemi.intensity *= 0.22; this.sun.intensity *= 0.15; this.lamp.intensity = 2.2; this.scene.fog.near = 9; this.scene.fog.far = 17; this.scene.fog.color.set("#05050a"); }
       else this.lamp.intensity = 0.35;
@@ -759,6 +774,10 @@ const R3D = {
     const cuts = [{x:L.x, y:L.y, r:3}];
     for (const u of R.units) if (u!==L && u.hp>0 && (u.side!=="enemy" || inSight(L,u.x,u.y))) cuts.push({x:u.x, y:u.y, r:1});
     this.updateFog((x,y)=>m.seen[y*m.W+x], (x,y)=>inSight(L,x,y), cuts);
+    for(const {site,mesh} of this.siteMeshes){
+      mesh.visible=!site.hidden && !!m.seen[site.y*m.W+site.x];
+      mesh.material.color.setScalar(inSight(L,site.x,site.y)?1:.46);
+    }
     this.stairs.position.set(R.stairs.x, 0, R.stairs.y);
     this.stairs.visible = !!(m.seen[R.stairs.y*m.W+R.stairs.x] || m.stairsKnown);
     this.syncUnits(R.units, u => u.side!=="enemy" || inSight(L,u.x,u.y));

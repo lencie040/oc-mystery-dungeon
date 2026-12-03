@@ -301,3 +301,16 @@ button:focus-visible{outline:3px solid #75ffdb;outline-offset:2px}
 #map-wrap{border-radius:12px;box-shadow:0 0 0 1px #729898}
 #minimap{border:1px solid #72cabb66;border-radius:9px}
 .av:has(>b){background:#142c42!important}.av>b{color:#fff5d9!important}
+.trade{width:min(440px,100%);margin:auto}
+.trade header,.trade nav,.offers button{display:flex;align-items:center;gap:12px}
+.trade header{padding-bottom:12px;border-bottom:1px solid #c19a56;font-size:19px}
+.trade header img{width:48px;image-rendering:pixelated}
+.trade strong,.offers b{margin-left:auto;white-space:nowrap;color:#ffd581}
+.trade small{display:block;font-size:12px;color:var(--dim);font-weight:400}
+.trade nav button{flex:1;margin-top:10px}
+.offers{max-height:44svh;overflow:auto;margin:12px 0}
+.offers button{width:100%;text-align:left;margin-bottom:5px;min-height:54px}
+.offers button:disabled{opacity:.65}
+#leave-site{width:100%}
+.event-guide a{color:#85e9dc}
+body:has(#modal:not([hidden]) .trade) #snd-btn{z-index:1}

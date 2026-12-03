@@ -6,7 +6,7 @@
 <title>オリキャラ不思議のダンジョン</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=tide">
+<link rel="stylesheet" href="style.css?v=events1">
 </head>
 <body>
 <div id="bg3d"></div>
@@ -86,6 +86,16 @@
   <li>表示は3D(キャラは2Dイラストの板)。重いときは設定で画質「低」か表示「2D」に。マウスホイールか右上の＋－でズーム。</li>
   <li>冒険は1歩ごとに自動保存されます。ブラウザを閉じても「冒険を再開する」で続きから。</li>
   </ul>
+<section class="event-guide">
+  <h4>ダンジョンの施設・地形と出典</h4>
+  <p>通常の2Fには店が出現。ほかの階は抽選です。施設に乗るとメニューが開き、閉じた後も「足元」で利用できます。取引は冒険中の所持金を使い、ターンは進みません。</p>
+  <ul>
+    <li>金色の店で道具を売買。店頭で即精算し、売却は半額。木の矢・毒矢・落石・大落石・罠増えも『風来のシレン6』から。毒矢は攻撃低下、ダメージは最大HPに合わせて調整。<a href="https://gamers-high.com/shiren6/system/shop.html" target="_blank">店</a> ／ <a href="https://gamers-high.com/shiren6/data/trap.html" target="_blank">罠</a></li>
+    <li>隠し階段は踏むか正面を通常攻撃して発見。紫の階段から回復・福袋・脱出を各100Gで利用。ここでは同じ階で冒険を続けられます。<a href="https://bulbapedia.bulbagarden.net/wiki/Secret_Bazaar" target="_blank">『空の探検隊』ひみつのバザー</a></li>
+    <li>横一列・十字型・環状通路は『空の探検隊』、片側がモンスターハウスの二分割は『風来のシレン』。部屋の寸法や出現率は本作向けです。<a href="https://mobile.mysterydungeonwiki.com/wiki/Explorers_of_Sky%3AFloor_Layouts" target="_blank">フロア構造</a></li>
+    <li>水色のふしぎなゆかはリーダーの能力上昇・低下をリセット。<a href="https://www.nintendo.co.jp/3ds/apdj/man_apdj.pdf#page=33" target="_blank">『マグナゲートと∞迷宮』説明書</a> </li><li>どろ・ころばせ・とっぷう・リンゴ・ポケモンのワナもポケダンから。<a href="https://game8.jp/pokemon-dungeondx/326028" target="_blank">『救助隊DX』ワナ一覧</a></li>
+  </ul>
+</section>
 </template>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -93,12 +103,13 @@
 <script src="js/moves.js"></script>
 <script src="js/rules.js"></script>
 <script src="js/abilities.js"></script>
-<script src="js/engine.js"></script>
+<script src="js/events.js?v=events1"></script>
+<script src="js/engine.js?v=events1"></script>
 <script src="js/boss.js"></script>
 <script src="js/save.js?v=party1"></script>
 <script src="js/audio.js"></script>
 <script src="js/itemart.js"></script>
-<script src="js/render3d.js?v=tide"></script>
-<script src="js/ui.js?v=party1"></script>
+<script src="js/render3d.js?v=events1"></script>
+<script src="js/ui.js?v=events1"></script>
 </body>
 </html>
